@@ -43,7 +43,7 @@ jobs:
   jj:
     needs: [changes]
     if: needs.changes.outputs.backend == 'true' || github.event_name == 'workflow_dispatch'
-    uses: hugoh/go-tools/.github/workflows/go-tool-compat.yml@c9fadca1ecf4e6819f348d18484732892be50eec # v1.34.3
+    uses: hugoh/go-tools/.github/workflows/go-tool-compat.yml@5b145e9ed4ae8208e1de8589b650828f5ae7ab2e # v1.34.7
     permissions:
       contents: read
     with:
@@ -80,7 +80,7 @@ jobs:
       matrix:
         runner: [ubuntu-26.04, ubuntu-24.04]
     steps:
-      - uses: hugoh/gh-workflows/setup@c6a9f362abf84c3409b0736b31f1880581fcc130 # v1.42.2
+      - uses: hugoh/gh-workflows/setup@ceb93b2ed38d0534d90ed8c37d7b3cb5bee2493a # v1.43.0
       - name: git integration tests
         env:
           REQUIRE_INTEGRATION: "1"
