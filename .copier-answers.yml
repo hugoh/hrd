@@ -42,6 +42,7 @@ package_format: nfpm
 pages_dir: site
 pages_gen_cmd:
 - go run ./cmd/genweb
+- uvx --from 'zensical>=0.1.6' zensical build --clean --strict
 project_description: Multi-repo manager for git and jj with parallel execution and
     live status
 project_name: hrd
