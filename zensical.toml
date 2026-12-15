@@ -1,0 +1,25 @@
+# The documentation site; `mise run pages-build` writes its sources and builds it.
+[project]
+site_name = "hrd"
+site_description = "Herd your repos. Run commands across them in parallel. Watch results stream in live."
+site_url = "https://hrd.larve.net/"
+repo_url = "https://github.com/hugoh/hrd"
+repo_name = "hugoh/hrd"
+docs_dir = "site-src"
+site_dir = "site"
+nav = [{ "Guide" = "index.md" }, { "Commands" = "commands.md" }]
+
+[project.theme]
+features = ["content.code.copy", "navigation.tabs", "toc.follow"]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to light mode"

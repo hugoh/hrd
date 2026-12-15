@@ -4,3 +4,4 @@
 #MISE outputs=["site"]
 set -e
 go run ./cmd/genweb
+uvx --from 'zensical>=0.1.6' zensical build --clean --strict
