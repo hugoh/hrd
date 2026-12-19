@@ -43,7 +43,7 @@ jobs:
   jj:
     needs: [changes]
     if: needs.changes.outputs.backend == 'true' || github.event_name == 'workflow_dispatch'
-    uses: hugoh/go-tools/.github/workflows/go-tool-compat.yml@63d2c6b2eac52c41ac5f30e501d88ef91cca86d8 # v1.34.10
+    uses: hugoh/go-tools/.github/workflows/go-tool-compat.yml@c713970abe773435ce01d048aab21d5a904979a9 # v1.34.11
     permissions:
       contents: read
     with:
