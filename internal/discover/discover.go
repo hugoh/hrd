@@ -22,13 +22,25 @@ type Warning struct {
 // managed by a known VCS. Detected repos are not descended into (nested
 // checkouts like vendored deps stay unreported), and hidden directories are
 // skipped. Unreadable directories are reported as warnings rather than
-// aborting the walk.
+// aborting the walk. root may itself be a symlink; paths are reported below
+// root as given.
 func Repos(root string, maxDepth int) ([]string, []Warning, error) {
 	var found []string
 
 	var warnings []Warning
 
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	// WalkDir doesn't follow a symlink, not even the root.
+	walkRoot := root
+	if resolved, err := filepath.EvalSymlinks(root); err == nil {
+		walkRoot = resolved
+	}
+
+	err := filepath.WalkDir(walkRoot, func(walked string, d fs.DirEntry, err error) error {
+		path := root
+		if rel, rerr := filepath.Rel(walkRoot, walked); rerr == nil {
+			path = filepath.Join(root, rel)
+		}
+
 		if err != nil {
 			warnings = append(warnings, Warning{Path: path, Err: err})
 
@@ -39,11 +51,11 @@ func Repos(root string, maxDepth int) ([]string, []Warning, error) {
 			return nil
 		}
 
-		if path != root && strings.HasPrefix(d.Name(), ".") {
+		if walked != walkRoot && strings.HasPrefix(d.Name(), ".") {
 			return fs.SkipDir
 		}
 
-		if Depth(root, path) > maxDepth {
+		if Depth(walkRoot, walked) > maxDepth {
 			return fs.SkipDir
 		}
 

@@ -162,7 +162,8 @@ func (st RepoStatus) NeedsAttention() bool {
 	}
 
 	for _, bm := range st.Bookmarks {
-		if bm.Ahead > 0 || bm.Behind > 0 {
+		if bm.Ahead > 0 || bm.Behind > 0 ||
+			bm.State == RefStateGone || bm.State == RefStateDiverged {
 			return true
 		}
 	}

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"os/exec"
 	"slices"
@@ -93,6 +94,8 @@ var jjPrefixedOps = map[string]bool{
 var multiStepOps = map[string][][]string{
 	opPull: {{cmdGit, opFetch}, {subCmdRebase, "-d", "trunk()"}},
 }
+
+var errUnsupportedArg = errors.New("unsupported argument")
 
 // Backend implements backend.Backend for jj repositories.
 type Backend struct {
@@ -202,11 +205,31 @@ func (*Backend) Run(
 	}
 
 	if steps, ok := multiStepOps[args[0]]; ok {
+		if err := checkMultiStepArgs(args[0], args[1:]); err != nil {
+			return backend.RunResult{}, err
+		}
+
 		return runSteps(ctx, path, args[0], steps, interactive)
 	}
 
 	//nolint:wrapcheck // RunTool already wraps with the binary name and subcommand
 	return backend.RunTool(ctx, "jj", path, args, interactive)
+}
+
+// checkMultiStepArgs rejects extra arguments to a multi-step op, which has no
+// single jj command to hand them to. The git pull flags for what jj's pull does
+// anyway are accepted, so that one alias can serve both backends.
+func checkMultiStepArgs(op string, extra []string) error {
+	for _, arg := range extra {
+		if !slices.Contains([]string{"--rebase", "-r", "--autostash"}, arg) {
+			return fmt.Errorf(
+				"jj %s: %w: %s (it runs jj git fetch, then jj rebase -d 'trunk()')",
+				op, errUnsupportedArg, arg,
+			)
+		}
+	}
+
+	return nil
 }
 
 func (b *Backend) runJJ(ctx context.Context, path string, args []string) (string, error) {

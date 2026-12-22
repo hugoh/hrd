@@ -177,11 +177,15 @@ up = { git = "!git fetch --prune && git rebase @{u}", jj = "!jj util exec -- sh 
 ```
 
 ```sh
-hrd sync @work          # git pull --rebase / jj git pull, per backend
+hrd sync @work          # git pull --rebase / jj git fetch + rebase, per backend
 hrd mkclean --dirty     # make clean, only in dirty repos
 hrd sync -- --autostash # extra args append to the expansion
 hrd up                  # fetch + rebase, git or jj command per repo's backend
 ```
+
+On jj repos, `pull` runs `jj git fetch` followed by `jj rebase -d 'trunk()'`,
+since jj has no pull of its own. `--rebase` and `--autostash` are accepted
+because jj works that way anyway; any other extra argument is an error.
 
 The first word decides the routing: `git`/`jj` pins a backend, `!` (or
 `sh`) runs a shell command, anything else routes through each repo's own
@@ -241,12 +245,17 @@ groups = ["personal"]
 concurrency = 8
 
 [aliases]
-sync = "pull --rebase"          # per-repo routing (git pull / jj git pull)
+sync = "pull --rebase"          # per-repo routing (git pull / jj git fetch + rebase)
 gpf = "git push --force-with-lease"  # always that backend
 mkclean = "!make clean"         # "!" or "sh " prefix = shell command
 ```
 
-**Note**: Groups are derived from the `groups` field on each repo, plus the `groups` field on any `[roots.*]` entry (inherited by every repo discovered under it). Group names are displayed with an `@` prefix (e.g., `@work`) to distinguish them from repo names. The `@` is optional on input — `work` and `@work` are treated identically. Group names can never start with `@` (so `hrd group add @work myrepo` stores `work`, not `@work`) — this reserves the `@@` namespace (e.g. `@@none`, see the Quick start tip) for built-in pseudo-groups, which can never collide with anything you create.
+hrd edits this file when you add, rename, remove, or group repos and roots. It
+changes only the entries concerned and keeps your comments and layout, and
+follows a symlink (e.g. into a dotfiles repo). A file that declares repos as
+inline tables or dotted keys is rewritten in full instead, without its comments.
+
+**Note**: Groups are derived from the `groups` field on each repo, plus the `groups` field on any `[roots.*]` entry (inherited by every repo discovered under it). Group names are displayed with an `@` prefix (e.g., `@work`) to distinguish them from repo names. The `@` is optional on input — `work` and `@work` are treated identically, unless a repo has the same name: then `work` is the repo and `@work` the group. Group names can never start with `@` (so `hrd group add @work myrepo` stores `work`, not `@work`) — this reserves the `@@` namespace (e.g. `@@none`, see the Quick start tip) for built-in pseudo-groups, which can never collide with anything you create.
 
 ---
 

@@ -35,7 +35,8 @@ jobs:
           filters: |
             backend:
               - "backends/**"
-              - "internal/backend/**"
+              - "cmd/**"
+              - "internal/**"
               - "go.mod"
               - "go.sum"
               - ".github/workflows/backend-compat.yml"
@@ -87,7 +88,7 @@ jobs:
         run: |
           set -euo pipefail
           git --version
-          gotestsum -- -race -shuffle=on ./backends/git/...
+          gotestsum -- -race -shuffle=on ./backends/git/... ./cmd/... ./internal/...
 
   # Stable check name for branch protection: the `git` matrix leg names carry
   # the runner label, so they can't be pinned as required contexts. Also

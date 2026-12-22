@@ -395,3 +395,14 @@ func collectStatusResults(ch <-chan StatusResult) []StatusResult {
 
 	return results
 }
+
+func TestShell_DisablesPrompts(t *testing.T) {
+	repos := map[string]config.Repo{"r1": {Path: t.TempDir()}}
+
+	results := collectResults(Shell(
+		t.Context(), repos, []string{"r1"}, "echo $GIT_TERMINAL_PROMPT $GIT_SSH_COMMAND", 1,
+	))
+	require.Len(t, results, 1)
+	assert.Contains(t, results[0].Output, "0 ")
+	assert.Contains(t, results[0].Output, "-oBatchMode=yes")
+}

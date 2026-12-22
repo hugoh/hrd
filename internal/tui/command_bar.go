@@ -68,23 +68,19 @@ func (m *model) handleInputEnter() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	prefix := prefixLabels[m.cmdPrefix]
-	cmd := cmdStr
+	plan := execPlan{runs: []execRun{
+		{names: selected, prefix: prefixLabels[m.cmdPrefix], cmd: cmdStr},
+	}}
 
 	if m.cmdPrefix == prefixNone {
-		expanded, ok := cmdspec.ExpandAliasForBackend(
-			m.cfg.EffectiveAliases(),
-			cmdStr,
-			m.selectionBackend(selected),
-		)
-		if !ok {
-			m.modal = modalAlert
-			m.alertMsg = "alias " + cmdStr + " has no command for this repo's backend"
+		plan = m.planUnifiedCmd(selected, cmdStr)
+	}
 
-			return m, nil
-		}
+	if len(plan.runs) == 0 {
+		m.modal = modalAlert
+		m.alertMsg = "alias " + cmdStr + " has no command for the selected repos' backend"
 
-		prefix, cmd = parseUnifiedCmd(expanded)
+		return m, nil
 	}
 
 	m.commandOpen = false
@@ -93,22 +89,51 @@ func (m *model) handleInputEnter() (tea.Model, tea.Cmd) {
 
 	m.execSideEffect = true
 
-	m.pushHistory(prefix, cmd)
-
-	return m, execCmd(m, selected, prefix, cmd)
-}
-
-// selectionBackend returns the active backend (e.g. "git", "jj") of the
-// first name in the selection, used to resolve which variant of a
-// per-backend alias to run for the unified command bar. The command bar
-// dispatches one expansion for the whole selection, so a mixed-backend
-// selection resolves against the first repo's backend only.
-func (m *model) selectionBackend(selected []string) string {
-	if len(selected) == 0 {
-		return ""
+	// What was typed is kept when it stands for several commands, so that
+	// running it again picks each repo's own.
+	prefix, cmd := "", cmdStr
+	if plan.single() {
+		prefix, cmd = plan.runs[0].prefix, plan.runs[0].cmd
 	}
 
-	return m.cfg.Repos[selected[0]].ActiveBackend()
+	m.pushHistory(prefix, cmd)
+
+	return m, execPlanCmd(m, plan, strings.TrimSpace(prefix+" "+cmd))
+}
+
+// planUnifiedCmd expands an alias in cmdStr for each selected repo's own
+// backend and groups the repos by the resulting command. Repos whose backend
+// the alias doesn't cover are skipped.
+func (m *model) planUnifiedCmd(selected []string, cmdStr string) execPlan {
+	var plan execPlan
+
+	aliases := m.cfg.EffectiveAliases()
+	runOf := make(map[string]int)
+
+	for _, name := range selected {
+		expanded, ok := cmdspec.ExpandAliasForBackend(
+			aliases, cmdStr, m.cfg.Repos[name].ActiveBackend(),
+		)
+		if !ok {
+			plan.skipped = append(plan.skipped, name)
+
+			continue
+		}
+
+		i, seen := runOf[expanded]
+		if !seen {
+			prefix, cmd := parseUnifiedCmd(expanded)
+
+			i = len(plan.runs)
+			runOf[expanded] = i
+
+			plan.runs = append(plan.runs, execRun{prefix: prefix, cmd: cmd})
+		}
+
+		plan.runs[i].names = append(plan.runs[i].names, name)
+	}
+
+	return plan
 }
 
 func (m *model) suggestionsActive() bool {

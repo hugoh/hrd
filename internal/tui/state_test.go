@@ -105,7 +105,7 @@ func TestLoadStateVersionMismatchResetsHistory(t *testing.T) {
 }
 
 func TestSaveStateMkdirError(t *testing.T) {
-	err := saveState("/nonexistent-dir-12345/state.json", PersistentState{})
+	err := saveState(filepath.Join(fileAsDir(t), "sub", "state.json"), PersistentState{})
 	assert.Error(t, err)
 }
 
@@ -127,4 +127,15 @@ func TestDefaultStatePathNoXdg(t *testing.T) {
 	path := defaultStatePath()
 	require.NotEmpty(t, path)
 	assert.Greater(t, len(path), len("/.config/hrd/tui-state.json"))
+}
+
+// fileAsDir returns the path of a regular file, under which no directory can
+// be created, whatever the user's permissions.
+func fileAsDir(t *testing.T) string {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(path, nil, 0o600))
+
+	return path
 }

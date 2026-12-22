@@ -735,14 +735,14 @@ func TestSplitScopeArgs(t *testing.T) { //nolint:funlen // table-driven
 			name:      "group with @ prefix",
 			args:      []string{"@work"},
 			tail:      []string{"status"},
-			wantScope: []string{"work"},
+			wantScope: []string{"@work"},
 			wantArgs:  []string{"status"},
 		},
 		{
 			name:      "mixed repo and group scope",
 			args:      []string{"repo1", "@work"},
 			tail:      []string{"status"},
-			wantScope: []string{"repo1", "work"},
+			wantScope: []string{"repo1", "@work"},
 			wantArgs:  []string{"status"},
 		},
 		{
@@ -1041,7 +1041,12 @@ func TestGatherStatus(t *testing.T) { //nolint:funlen
 						resultCh <- tt.result
 					},
 				)
-				assert.NoError(t, err)
+
+				if tt.result.Err != nil {
+					assert.ErrorIs(t, err, ErrReposFailed)
+				} else {
+					assert.NoError(t, err)
+				}
 			}
 
 			if tt.checkStdout != nil {
@@ -1068,7 +1073,7 @@ func TestGatherStatusReportsProgressOSC(t *testing.T) {
 
 		resultCh <- makeStatusError("repo2", "git", assert.AnError)
 	})
-	require.NoError(t, err)
+	require.ErrorIs(t, err, ErrReposFailed)
 
 	out := buf.String()
 	assert.Contains(
@@ -1116,4 +1121,27 @@ func TestGatherStatusNoLiveBarWhenNotTTY(t *testing.T) {
 		buf.String(),
 		"no OSC or live-bar output should be written when stdout isn't a terminal",
 	)
+}
+
+func TestLsScope_RepoAndGroupOfSameName(t *testing.T) {
+	cfgPath := setupTestConfig(t, config.Config{Repos: map[string]config.Repo{
+		"api": {Path: t.TempDir()},
+		"web": {Path: t.TempDir(), Groups: []string{"api"}},
+	}})
+
+	for arg, want := range map[string][]string{"api": {"api"}, "@api": {"web"}} {
+		scope, err := loadAndResolve(&cfgPath, []string{arg})
+		require.NoError(t, err)
+		assert.Equal(t, want, scope.names, arg)
+	}
+}
+
+func TestRenderGroupTable_Sorted(t *testing.T) {
+	cfg := config.Config{Groups: map[string]config.Group{}}
+	for _, name := range []string{"d", "b", "a", "c", "e"} {
+		cfg.Groups[name] = config.Group{Repos: []string{"r"}}
+	}
+
+	out := capturer.CaptureStdout(func() { require.NoError(t, renderGroupTable(cfg)) })
+	assert.Equal(t, "@a\n  r\n@b\n  r\n@c\n  r\n@d\n  r\n@e\n  r\n", out)
 }

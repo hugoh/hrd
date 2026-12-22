@@ -35,7 +35,7 @@ var (
 // ErrReposFailed marks a run where the command executed but failed in at
 // least one repo. main maps it to exit code 1 (vs 2 for usage/config
 // errors) and must not re-print it: dispatchSummary already reported the
-// failures on stderr.
+// failures on stderr, or the ls table shows them.
 var ErrReposFailed = errors.New("repos failed")
 
 // addDispatchFlags registers the flags shared by every command that
@@ -124,8 +124,9 @@ func resolveScope(args []string, cfg *config.Config) ([]string, bool, error) {
 }
 
 // scopeName reports whether arg names a known repo, group, or reserved
-// pseudo-group, returning the canonical name (group "@" prefix stripped;
-// a reserved "@@" token is returned unchanged).
+// pseudo-group, returning the name to hand to config.ResolveScope. A group
+// given as "@name" keeps its prefix, which is what tells it from a repo of the
+// same name.
 func scopeName(arg string, cfg *config.Config) (string, bool) {
 	if config.IsReservedGroupName(arg) {
 		return arg, config.IsKnownReservedGroup(arg)
@@ -141,7 +142,7 @@ func scopeName(arg string, cfg *config.Config) (string, bool) {
 
 	if g := stripGroupPrefix(arg); g != arg {
 		if _, ok := cfg.Groups[g]; ok {
-			return g, true
+			return arg, true
 		}
 	}
 
@@ -257,7 +258,7 @@ func vcsCmd(cfgPath *string, name string) *cobra.Command {
 		Short: fmt.Sprintf("run a %s command across repos", name),
 		Long: fmt.Sprintf(
 			`Runs "%s <args>" in each scoped repo. Everything before "--" selects the
-scope (repo/group names, or -r/--repos); everything after "--" is passed to
+scope (repo/group names); everything after "--" is passed to
 %s verbatim. With no scope, all tracked repos are used. Only repos using the
 %s backend are affected; others are skipped. Use -i/--interactive to run
 sequentially with a real terminal instead of in parallel.`,
@@ -319,7 +320,7 @@ func pullCmd(cfgPath *string) *cobra.Command {
 	return vcsSubcmdCmd(
 		cfgPath,
 		"pull",
-		"pull from remotes (git pull or jj git pull)",
+		"pull from remotes (git pull, or jj git fetch and rebase onto trunk())",
 	)
 }
 
@@ -371,7 +372,7 @@ func shellCmd(cfgPath *string) *cobra.Command {
 		Use:   cmdNameShell + " [repo|group...] -- <shell command>",
 		Short: "run an arbitrary shell command across repos",
 		Long: `Runs a command via "sh -c" in each scoped repo's directory. Everything
-before "--" selects the scope (repo/group names, or -r/--repos); everything
+before "--" selects the scope (repo/group names); everything
 after "--" is the command. Pass it as one quoted string to keep shell syntax
 like pipes and redirection working, or as separate words to have them
 rejoined with automatic quoting. Use -i/--interactive to run sequentially
@@ -943,11 +944,6 @@ func gatherStatus(
 
 	defer ui.ProgressOSCDone()
 
-	nameIdx := make(map[string]int, len(names))
-	for i, n := range names {
-		nameIdx[n] = i
-	}
-
 	eff := printStatusHeader(names, vcsByName, details)
 
 	lp := newLiveProgress(len(names))
@@ -967,8 +963,7 @@ func gatherStatus(
 	)
 
 	for res := range resultCh {
-		idx := nameIdx[res.RepoName]
-		results[idx] = &res
+		results[slices.Index(names, res.RepoName)] = &res
 
 		done++
 		failed := res.Err != nil
@@ -989,6 +984,10 @@ func gatherStatus(
 	}
 
 	lp.clear()
+
+	if anyFailed {
+		return ErrReposFailed
+	}
 
 	return nil
 }
