@@ -206,3 +206,53 @@ func TestDetectDir_PathDoesNotExist(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, ok)
 }
+
+func gitConfigRepo(t *testing.T, dir, sshCommand string) {
+	t.Helper()
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+
+	for _, args := range [][]string{
+		{"init", "-q", dir},
+		{"-C", dir, "config", "core.sshCommand", sshCommand},
+	} {
+		out, err := exec.CommandContext(t.Context(), "git", args...).CombinedOutput()
+		if err != nil {
+			t.Skipf("git unavailable: %v: %s", err, out)
+		}
+	}
+}
+
+func sshCommandIn(t *testing.T, dir string) string {
+	t.Helper()
+
+	res, err := RunCommand(
+		t.Context(), "sh", dir, []string{"-c", "echo ${GIT_SSH_COMMAND-unset}"}, false,
+	)
+	require.NoError(t, err)
+
+	return strings.TrimSpace(res.Output)
+}
+
+func TestRunCommand_NonInteractiveKeepsConfiguredSSHCommand(t *testing.T) {
+	t.Setenv("GIT_SSH_COMMAND", "")
+	t.Setenv("GIT_SSH", "")
+
+	dir := t.TempDir()
+	gitConfigRepo(t, dir, "ssh -i ~/.ssh/work")
+	assert.Equal(t, "ssh -i ~/.ssh/work -oBatchMode=yes", sshCommandIn(t, dir))
+
+	jjDir := t.TempDir()
+	store := filepath.Join(jjDir, ".jj", "repo", "store")
+	require.NoError(t, os.MkdirAll(store, 0o750))
+	gitConfigRepo(t, filepath.Join(store, "tmp"), "ssh -i ~/.ssh/jj")
+	require.NoError(t, os.Rename(filepath.Join(store, "tmp", ".git"), filepath.Join(store, "git")))
+	assert.Equal(t, "ssh -i ~/.ssh/jj -oBatchMode=yes", sshCommandIn(t, jjDir))
+}
+
+func TestRunCommand_NonInteractiveLeavesGitSSHAlone(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_SSH", "/usr/bin/plink")
+	require.NoError(t, os.Unsetenv("GIT_SSH_COMMAND"))
+
+	assert.Equal(t, "unset", sshCommandIn(t, t.TempDir()))
+}

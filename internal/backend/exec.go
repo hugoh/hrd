@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -22,25 +23,60 @@ var ErrNoArgs = errors.New("no arguments provided")
 const defaultNonInteractiveTimeout = 2 * time.Minute
 
 // gitSSHCommandEnv returns the GIT_SSH_COMMAND value to use for
-// non-interactive runs: ssh's own -oBatchMode=yes, which makes ssh fail
-// immediately on a passphrase prompt or an unknown/changed host key
-// instead of blocking on /dev/tty. Any ssh command/flags the user already
-// configured are preserved by appending rather than overwriting, falling
-// back to plain "ssh" if none is set.
-func gitSSHCommandEnv() string {
+// non-interactive runs in path: ssh's own -oBatchMode=yes, which makes ssh
+// fail immediately on a passphrase prompt or an unknown/changed host key
+// instead of blocking on /dev/tty. GIT_SSH_COMMAND overrides every other way
+// to configure ssh, so the command git would have used is looked up in git's
+// own order (GIT_SSH_COMMAND, core.sshCommand, GIT_SSH) and extended rather
+// than replaced. It returns "" when only GIT_SSH is set: that program may not
+// accept ssh's options, so it is left alone.
+func gitSSHCommandEnv(ctx context.Context, path string) string {
 	existing := os.Getenv("GIT_SSH_COMMAND")
 	if existing == "" {
+		existing = configuredSSHCommand(ctx, path)
+	}
+
+	if existing == "" {
+		if os.Getenv("GIT_SSH") != "" {
+			return ""
+		}
+
 		existing = "ssh"
 	}
 
 	return existing + " -oBatchMode=yes"
 }
 
+// configuredSSHCommand returns git's core.sshCommand for the repo at path, or
+// "" when it isn't set or can't be read.
+func configuredSSHCommand(ctx context.Context, path string) string {
+	args := []string{"config", "--get", "core.sshCommand"}
+
+	// A jj repo that isn't colocated keeps its git repo here. git has to be
+	// pointed at it to apply that repo's config and any includeIf "gitdir:".
+	jjStore := filepath.Join(path, ".jj", "repo", "store", "git")
+	if _, err := os.Stat(filepath.Join(path, ".git")); err != nil {
+		if info, err := os.Stat(jjStore); err == nil && info.IsDir() {
+			args = append([]string{"--git-dir=" + jjStore}, args...)
+		}
+	}
+
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = path
+
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+
+	return strings.TrimSpace(string(out))
+}
+
 // commandEnv builds the environment for cmd.Env: os.Environ() plus PWD
 // tracking cmd.Dir (see below), plus, for non-interactive runs,
 // GIT_TERMINAL_PROMPT=0 and a batch-mode GIT_SSH_COMMAND so git/ssh fail
 // fast on a credential or host-key prompt instead of blocking on /dev/tty.
-func commandEnv(path string, interactive bool) []string {
+func commandEnv(ctx context.Context, path string, interactive bool) []string {
 	env := os.Environ()
 	if path != "" {
 		// mise shims resolve the tool version from $PWD, not the process cwd, so it must track cmd.Dir.
@@ -48,7 +84,11 @@ func commandEnv(path string, interactive bool) []string {
 	}
 
 	if !interactive {
-		env = append(env, "GIT_TERMINAL_PROMPT=0", "GIT_SSH_COMMAND="+gitSSHCommandEnv())
+		env = append(env, "GIT_TERMINAL_PROMPT=0")
+
+		if ssh := gitSSHCommandEnv(ctx, path); ssh != "" {
+			env = append(env, "GIT_SSH_COMMAND="+ssh)
+		}
 	}
 
 	return env
@@ -91,9 +131,16 @@ func RunCommand(
 	return runCommandTimeout(ctx, binary, path, args, interactive, defaultNonInteractiveTimeout)
 }
 
+// RunShell runs shellCmd through the given shell binary and command flag,
+// with output captured and prompts disabled as in RunCommand. There is no
+// time limit: a user's own command (a build, a test suite) may well take
+// longer than any VCS operation should.
+func RunShell(ctx context.Context, bin, flag, path, shellCmd string) (RunResult, error) {
+	return runCommandTimeout(ctx, bin, path, []string{flag, shellCmd}, false, 0)
+}
+
 // runCommandTimeout is RunCommand with the non-interactive timeout
-// overridable, for tests that need it shorter than
-// defaultNonInteractiveTimeout.
+// overridable; 0 means none.
 func runCommandTimeout(
 	ctx context.Context,
 	binary string,
@@ -102,7 +149,7 @@ func runCommandTimeout(
 	interactive bool,
 	timeout time.Duration,
 ) (RunResult, error) {
-	if !interactive {
+	if !interactive && timeout > 0 {
 		var cancel context.CancelFunc
 
 		ctx, cancel = context.WithTimeout(ctx, timeout)
@@ -113,7 +160,7 @@ func runCommandTimeout(
 	cmd := exec.CommandContext(ctx, binary, args...)
 
 	cmd.Dir = path
-	cmd.Env = commandEnv(path, interactive)
+	cmd.Env = commandEnv(ctx, path, interactive)
 
 	if !interactive {
 		// A subprocess that backgrounds a grandchild (e.g. a shell running
@@ -123,6 +170,9 @@ func runCommandTimeout(
 		// ctx cancellation — WaitDelay bounds that drain the same way the
 		// context above bounds the process itself.
 		cmd.WaitDelay = timeout
+		if timeout == 0 {
+			cmd.WaitDelay = defaultNonInteractiveTimeout
+		}
 	}
 
 	var buf bytes.Buffer

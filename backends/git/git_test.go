@@ -436,7 +436,7 @@ func TestTrunkStatus_RevListErrors(t *testing.T) {
 			b := &Backend{}
 			b.runGitFn = func(_ context.Context, _ string, args []string) (string, error) {
 				if len(args) > 0 && args[0] == "for-each-ref" {
-					return "main \n", nil
+					return "refs/heads/main \n", nil
 				}
 
 				if len(args) > 0 && args[0] == "rev-list" {
@@ -456,7 +456,7 @@ func TestTrunkStatus_RevListErrors(t *testing.T) {
 func TestResolveTrunkRef_SymrefMatch(t *testing.T) {
 	b := &Backend{}
 	b.runGitFn = func(_ context.Context, _ string, _ []string) (string, error) {
-		return "origin/HEAD origin/main\nmaster \n", nil
+		return "refs/remotes/origin/HEAD refs/remotes/origin/main\nrefs/heads/master \n", nil
 	}
 
 	assert.Equal(t, "origin/main", b.resolveTrunkRef(t.Context(), "/tmp"))
@@ -568,4 +568,52 @@ func TestBackend_Status_ParallelizesRemoteLookupWithStatus(t *testing.T) {
 
 	backendtest.AssertStatusFasterThan(t, b, "/tmp", 3*delay,
 		"git status and the remote lookup should run concurrently, not sequentially")
+}
+
+func TestBackend_Status_UpstreamGone(t *testing.T) {
+	origin := initGitRepoWithCommit(t)
+	runGitCmd(t, origin, []string{"branch", "-M", "main"})
+	runGitCmd(t, origin, []string{"branch", "feature"})
+
+	dir := filepath.Join(t.TempDir(), "clone")
+	runGitCmd(t, origin, []string{"clone", "-q", "-b", "feature", origin, dir})
+
+	b := &Backend{}
+	st, err := b.Status(t.Context(), dir)
+	require.NoError(t, err)
+	assert.Equal(t, backend.RefStateSynced, st.OverallState)
+
+	runGitCmd(t, origin, []string{"branch", "-D", "feature"})
+	runGitCmd(t, dir, []string{"fetch", "-q", "--prune"})
+
+	st, err = b.Status(t.Context(), dir)
+	require.NoError(t, err)
+	assert.Equal(t, backend.RefStateGone, st.OverallState)
+	assert.True(t, st.NeedsAttention())
+}
+
+func TestParseStatus_UnbornBranchIsNotGone(t *testing.T) {
+	st := parseStatus(
+		"# branch.oid (initial)\n# branch.head main\n# branch.upstream origin/main\n",
+		[]string{"origin"},
+	)
+	assert.Equal(t, backend.RefStateSynced, st.OverallState)
+}
+
+// The default branch is neither main nor master, so only origin/HEAD can tell.
+func TestBackend_Status_TrunkFromOriginHEAD(t *testing.T) {
+	origin := initGitRepoWithCommit(t)
+	runGitCmd(t, origin, []string{"branch", "-M", "develop"})
+	runGitCmd(t, origin, []string{"branch", "main"})
+
+	dir := filepath.Join(t.TempDir(), "clone")
+	runGitCmd(t, origin, []string{"clone", "-q", origin, dir})
+	runGitCmd(t, dir, []string{"branch", "main"})
+
+	b := &Backend{}
+	assert.Equal(t, "origin/develop", b.resolveTrunkRef(t.Context(), dir))
+
+	st, err := b.Status(t.Context(), dir)
+	require.NoError(t, err)
+	assert.False(t, st.NotOnTrunk)
 }

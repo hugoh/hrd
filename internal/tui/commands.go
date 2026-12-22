@@ -115,6 +115,79 @@ func startExec(
 	return runner.Shell(ctx, repos, selected, cmdStr, concurrency), nil
 }
 
+// execRun is one command and the repos it runs in.
+type execRun struct {
+	names       []string
+	prefix, cmd string
+}
+
+// execPlan is what a command bar entry amounts to: usually a single run, but
+// one per backend for an alias with per-backend variants.
+type execPlan struct {
+	runs    []execRun
+	skipped []string // repos whose backend the alias has no command for
+}
+
+func (p execPlan) single() bool {
+	return len(p.runs) == 1 && len(p.skipped) == 0
+}
+
+func (p execPlan) total() int {
+	total := len(p.skipped)
+	for _, run := range p.runs {
+		total += len(run.names)
+	}
+
+	return total
+}
+
+// startPlan starts the plan's runs one after the other, so that together they
+// stay within concurrency, and streams all results through one channel.
+func startPlan(
+	ctx context.Context,
+	repos map[string]config.Repo,
+	plan execPlan,
+	concurrency int,
+) (<-chan runner.Result, error) {
+	if plan.single() {
+		run := plan.runs[0]
+
+		return startExec(ctx, repos, run.names, run.prefix, run.cmd, concurrency)
+	}
+
+	// Buffered for every result, so an abandoned run doesn't block.
+	results := make(chan runner.Result, plan.total())
+
+	go func() {
+		defer close(results)
+
+		for _, name := range plan.skipped {
+			results <- runner.Result{
+				RepoName: name,
+				RepoPath: repos[name].Path,
+				Output:   "skipped: the alias has no command for this repo's backend\n",
+			}
+		}
+
+		for _, run := range plan.runs {
+			ch, err := startExec(ctx, repos, run.names, run.prefix, run.cmd, concurrency)
+			if err != nil {
+				for _, name := range run.names {
+					results <- runner.Result{RepoName: name, RepoPath: repos[name].Path, Err: err}
+				}
+
+				continue
+			}
+
+			for res := range ch {
+				results <- res
+			}
+		}
+	}()
+
+	return results, nil
+}
+
 // splitSubcmd tokenizes a per-repo VCS command into the subcommand and its
 // extra args, so "pull --rebase" runs as the backend's pull plus flags.
 func splitSubcmd(cmdStr string) (string, []string, error) {
@@ -148,6 +221,13 @@ func waitForResult(ch <-chan runner.Result, gen int) tea.Cmd {
 // VCS shortcuts (s/l/d/f) should pass "" so they always use VCS routing
 // regardless of the current command-bar prefix.
 func execCmd(m *model, selected []string, prefix, cmdStr string) tea.Cmd {
+	plan := execPlan{runs: []execRun{{names: selected, prefix: prefix, cmd: cmdStr}}}
+
+	return execPlanCmd(m, plan, strings.TrimSpace(prefix+" "+cmdStr))
+}
+
+// execPlanCmd starts execution of plan, shown under label.
+func execPlanCmd(m *model, plan execPlan, label string) tea.Cmd {
 	m.execCancelAll()
 
 	m.execGen++
@@ -155,17 +235,17 @@ func execCmd(m *model, selected []string, prefix, cmdStr string) tea.Cmd {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	m.execCancel = cancel
-	m.execTotal = len(selected)
+	m.execTotal = plan.total()
 	m.execResults = nil
 	m.execOutputStr = ""
 	m.execResultOffsets = nil
-	m.execLabel = strings.TrimSpace(prefix + " " + cmdStr)
+	m.execLabel = label
 	m.execStartTime = time.Now()
 	m.progress = newProgressBar()
 
 	concurrency := m.cfg.Settings.Concurrency
 
-	resultsCh, err := startExec(ctx, m.cfg.Repos, selected, prefix, cmdStr, concurrency)
+	resultsCh, err := startPlan(ctx, m.cfg.Repos, plan, concurrency)
 	if err != nil {
 		m.executing = false
 		m.resultsCh = nil

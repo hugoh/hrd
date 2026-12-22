@@ -517,7 +517,7 @@ func TestLoadFileReadError(t *testing.T) {
 }
 
 func TestSaveMkdirError(t *testing.T) {
-	err := Save("/nonexistent-dir-12345/config.toml", Config{})
+	err := Save(filepath.Join(fileAsDir(t), "sub", "config.toml"), Config{})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "creating config dir")
 }
@@ -649,4 +649,30 @@ func TestResolveScope_AttentionIsFilterMarker(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
+}
+
+// fileAsDir returns the path of a regular file, under which no directory can
+// be created, whatever the user's permissions.
+func fileAsDir(t *testing.T) string {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(path, nil, 0o600))
+
+	return path
+}
+
+func TestResolveScope_RepoAndGroupOfSameName(t *testing.T) {
+	cfg := Config{Repos: map[string]Repo{
+		"api": {}, "web": {Groups: []string{"api"}}, "cli": {Groups: []string{"api"}},
+	}}
+	cfg.rebuildGroupsCache()
+
+	repo, err := cfg.ResolveScope([]string{"api"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"api"}, repo)
+
+	group, err := cfg.ResolveScope([]string{"@api"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"cli", "web"}, group)
 }

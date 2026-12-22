@@ -1079,3 +1079,15 @@ func TestParseJjCmdListSorted(t *testing.T) {
 `)
 	assert.True(t, slices.IsSorted(got))
 }
+
+func TestBackend_Run_Pull_Args(t *testing.T) {
+	dir := initJJRepo(t)
+	b := &Backend{}
+
+	_, err := b.Run(t.Context(), dir, []string{"pull", "--tags"}, false)
+	require.ErrorIs(t, err, errUnsupportedArg)
+	require.ErrorContains(t, err, "--tags")
+
+	_, err = b.Run(t.Context(), dir, []string{"pull", "--rebase", "--autostash"}, false)
+	assert.NoError(t, err, "flags for what jj's pull does anyway should be accepted")
+}

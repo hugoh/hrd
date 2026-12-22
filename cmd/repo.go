@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -651,9 +652,9 @@ func listGroupsAction(cfgPath *string) func(cmd *cobra.Command, args []string) e
 }
 
 func renderGroupTable(cfg config.Config) error {
-	for name, group := range cfg.Groups {
+	for _, name := range slices.Sorted(maps.Keys(cfg.Groups)) {
 		ui.Out(displayGroup(name))
-		ui.Out("  " + strings.Join(group.Repos, ", "))
+		ui.Out("  " + strings.Join(cfg.Groups[name].Repos, ", "))
 	}
 
 	return nil

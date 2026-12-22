@@ -223,31 +223,43 @@ func DefaultPath() string {
 // Load returns a default config when the file does not exist.
 // The file is created on first write.
 func Load(path string) (Config, error) {
-	cfg := defaultConfig()
-
 	data, err := os.ReadFile(path) //nolint:gosec // trusted config path
 	if err != nil {
 		if os.IsNotExist(err) {
-			return cfg, nil
+			return defaultConfig(), nil
 		}
 
-		return cfg, fmt.Errorf("loading config %q: %w", path, err)
+		return defaultConfig(), fmt.Errorf("loading config %q: %w", path, err)
 	}
 
-	if err := toml.Unmarshal(data, &cfg); err != nil {
+	cfg, err := decode(data)
+	if err != nil {
 		return cfg, fmt.Errorf("decoding config %q: %w", path, err)
+	}
+
+	return cfg, nil
+}
+
+// decode parses the contents of a config file.
+func decode(data []byte) (Config, error) {
+	cfg := defaultConfig()
+
+	if err := toml.Unmarshal(data, &cfg); err != nil {
+		return cfg, err //nolint:wrapcheck // Load adds the context
 	}
 
 	var aliasesRaw struct {
 		Aliases map[string]any `toml:"aliases"`
 	}
 	if err := toml.Unmarshal(data, &aliasesRaw); err != nil {
-		return cfg, fmt.Errorf("decoding config %q: %w", path, err)
+		return cfg, err //nolint:wrapcheck // Load adds the context
 	}
+
+	var err error
 
 	cfg.Aliases, err = decodeAliasSpecs(aliasesRaw.Aliases)
 	if err != nil {
-		return cfg, fmt.Errorf("decoding config %q: %w", path, err)
+		return cfg, err
 	}
 	// Ensure maps are non-nil even if the TOML sections were absent.
 	if cfg.Repos == nil {
@@ -271,8 +283,12 @@ func Load(path string) (Config, error) {
 	return cfg, nil
 }
 
-// Save writes cfg to path, creating parent directories as needed.
+// Save writes cfg to path, creating parent directories as needed. An existing
+// file is edited rather than rewritten, which keeps its comments and layout
+// (see updateFile), and a symlink is followed rather than replaced.
 func Save(path string, cfg Config) error {
+	path = writeTarget(path)
+
 	if err := os.MkdirAll(
 		filepath.Dir(path),
 		defaultDirPerm,
@@ -280,6 +296,24 @@ func Save(path string, cfg Config) error {
 		return fmt.Errorf("creating config dir: %w", err)
 	}
 
+	data, err := updateFile(path, cfg)
+	if err != nil {
+		data, err = encode(cfg)
+	}
+
+	if err != nil {
+		return err
+	}
+
+	if err := renameio.WriteFile(path, data, defaultFilePerm); err != nil {
+		return fmt.Errorf("writing config: %w", err)
+	}
+
+	return nil
+}
+
+// encode renders cfg as a complete new config file.
+func encode(cfg Config) ([]byte, error) {
 	out := struct {
 		Repos    map[string]Repo `toml:"repos"`
 		Roots    map[string]Root `toml:"roots"`
@@ -294,14 +328,10 @@ func Save(path string, cfg Config) error {
 
 	data, err := toml.Marshal(out)
 	if err != nil {
-		return fmt.Errorf("encoding config: %w", err)
+		return nil, fmt.Errorf("encoding config: %w", err)
 	}
 
-	if err := renameio.WriteFile(path, data, defaultFilePerm); err != nil {
-		return fmt.Errorf("writing config: %w", err)
-	}
-
-	return nil
+	return data, nil
 }
 
 func stripGroupPrefix(name string) string {
@@ -395,7 +425,8 @@ func ValidGroupName(name string) error {
 
 // ResolveScope resolves explicit CLI names/groups into repo names.
 // Each name may be a repo or a group (with or without the "@" prefix);
-// groups are expanded inline. Duplicates are removed, preserving the
+// groups are expanded inline. A bare name that is both means the repo; the
+// "@" prefix selects the group. Duplicates are removed, preserving the
 // order of first appearance. Unknown names are an error.
 func (c *Config) ResolveScope(names []string) ([]string, error) {
 	names = slices.DeleteFunc(slices.Clone(names), func(n string) bool {
@@ -418,6 +449,12 @@ func (c *Config) ResolveScope(names []string) ([]string, error) {
 	}
 
 	for _, name := range names {
+		if _, ok := c.Repos[name]; ok {
+			add(name)
+
+			continue
+		}
+
 		if repos, ok := c.GroupRepos(name); ok {
 			for _, r := range repos {
 				add(r)

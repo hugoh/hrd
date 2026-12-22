@@ -17,7 +17,7 @@ type configLoadedMsg struct {
 }
 
 // groupSavedMsg reports the outcome of adding the selection to a group; cfg
-// is the merged config that was written.
+// is the merged config that was written, resolved.
 type groupSavedMsg struct {
 	cfg config.Config
 	err error
@@ -130,7 +130,8 @@ func (m *model) restoreCursorByName(name string) {
 // external write (e.g. a `hrd repo add` run while the TUI was open) with a
 // stale in-memory copy. mutate must guard against names no longer present in
 // the freshly loaded config rather than assuming the caller's selection is
-// still valid. It returns the merged config that was written.
+// still valid. It returns the merged config that was written, with the repos
+// discovered under its roots added, as the rest of the TUI expects.
 func mutateConfigFile(path string, mutate func(cfg *config.Config)) (config.Config, error) {
 	fresh, err := config.Load(path)
 	if err != nil {
@@ -143,16 +144,26 @@ func mutateConfigFile(path string, mutate func(cfg *config.Config)) (config.Conf
 		return config.Config{}, fmt.Errorf("saving config: %w", err)
 	}
 
-	return fresh, nil
+	resolved, _ := fresh.Resolved()
+
+	return resolved, nil
 }
 
 // addToGroup tags names into group, skipping any repo removed concurrently
-// so it isn't resurrected.
+// so it isn't resurrected. A repo only known through a root gets its own
+// entry, since there is nowhere else to record its group.
 func addToGroup(names []string, group string) func(cfg *config.Config) {
 	return func(cfg *config.Config) {
+		resolved, _ := cfg.Resolved()
+
 		for _, repoName := range names {
 			if _, ok := cfg.Repos[repoName]; !ok {
-				continue
+				repo, discovered := resolved.Repos[repoName]
+				if !discovered {
+					continue
+				}
+
+				cfg.AddRepo(repoName, config.Repo{Path: repo.Path})
 			}
 
 			cfg.AddRepoToGroup(repoName, group)

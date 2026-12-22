@@ -1,6 +1,7 @@
 package discover
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -55,4 +56,18 @@ func TestDepth(t *testing.T) {
 	assert.Equal(t, 0, Depth(root, "/a"))
 	assert.Equal(t, 1, Depth(root, "/a/b"))
 	assert.Equal(t, 2, Depth(root, "/a/b/c"))
+}
+
+func TestRepos_SymlinkedRoot(t *testing.T) {
+	backend.ResetDetectCache()
+
+	link := filepath.Join(t.TempDir(), "link")
+	require.NoError(t, os.Symlink(discovertest.Tree(t), link))
+
+	found, _, err := Repos(link, 5)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{
+		filepath.Join(link, "work", "app"),
+		filepath.Join(link, "oss", "app"),
+	}, found)
 }

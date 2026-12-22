@@ -385,32 +385,59 @@ func (m *model) scrollPosition() string {
 // repo names in the rendered table, since the table does not expose its
 // scroll offset. It returns -1, -1 when no row is found.
 func (m *model) visibleRowRange() (int, int) {
+	first, last := -1, -1
+
+	for _, row := range m.renderedRows() {
+		if row < 0 {
+			continue
+		}
+
+		if first < 0 {
+			first = row
+		}
+
+		last = row
+	}
+
+	return first, last
+}
+
+// firstVisibleRow returns the index of the row at the top of the table, or 0
+// if it can't be told.
+func (m *model) firstVisibleRow() int {
+	for line, row := range m.renderedRows() {
+		if row >= 0 {
+			return max(0, row-line)
+		}
+	}
+
+	return 0
+}
+
+// renderedRows returns, for each table line on screen, the index of the repo
+// it shows, or -1 where the name isn't found (e.g. because it's truncated).
+func (m *model) renderedRows() []int {
 	index := make(map[string]int)
 	for i, name := range m.tableRepos() {
 		index[name] = i
 	}
 
-	first, last := -1, -1
+	lines := strings.Split(ansi.Strip(m.repoTable.View()), "\n")[1:]
+	rows := make([]int, len(lines))
 
-	lines := strings.Split(ansi.Strip(m.repoTable.View()), "\n")
-	for _, line := range lines[1:] {
-		for field := range strings.FieldsSeq(line) {
-			i, ok := index[field]
-			if !ok {
-				continue
+	for line, text := range lines {
+		rows[line] = -1
+
+		for field := range strings.FieldsSeq(text) {
+			if i, ok := index[field]; ok {
+				rows[line] = i
+
+				break
 			}
-
-			if first < 0 {
-				first = i
-			}
-
-			last = i
-
-			break
 		}
 	}
 
-	return first, last
+	return rows
 }
 
 func (m *model) outputView() string {

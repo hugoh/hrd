@@ -3,12 +3,10 @@
 package runner
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"runtime"
 
 	"github.com/hugoh/hrd/internal/backend"
@@ -82,24 +80,6 @@ type Result struct {
 	Output   string
 	ExitCode int
 	Err      error
-}
-
-func resultFrom(name, path, vcs, output string, runErr error) Result {
-	if ec, ok := backend.ExtractExitCode(runErr); ok {
-		return Result{
-			RepoName: name, RepoPath: path, VCS: vcs,
-			Output: output, ExitCode: ec,
-		}
-	}
-
-	if runErr != nil {
-		return Result{RepoName: name, RepoPath: path, Err: runErr}
-	}
-
-	return Result{
-		RepoName: name, RepoPath: path, VCS: vcs,
-		Output: output, ExitCode: 0,
-	}
 }
 
 // StatusResult is the live status used by `ll`.
@@ -217,7 +197,8 @@ func VCSSubcmd(
 	)
 }
 
-// Shell runs across repos using sh -c directly (no backend routing).
+// Shell runs across repos using sh -c directly (no backend routing). As with
+// the VCS commands, git and ssh can't prompt for credentials.
 func Shell(
 	ctx context.Context,
 	repos map[string]config.Repo,
@@ -227,18 +208,17 @@ func Shell(
 ) <-chan Result {
 	return forEachRepoChan(ctx, repos, names, concurrency,
 		func(ctx context.Context, repo config.Repo, name string, results chan<- Result) error {
-			var buf bytes.Buffer
-
 			bin, flag := ShellCommand()
 
-			//nolint:gosec // intentional: user shell commands
-			cmd := exec.CommandContext(ctx, bin, flag, shellCmd)
-			cmd.Dir = repo.Path
-			cmd.Stdout = &buf
-			cmd.Stderr = &buf
-
-			runErr := cmd.Run()
-			results <- resultFrom(name, repo.Path, repo.ActiveBackend(), buf.String(), runErr)
+			res, err := backend.RunShell(ctx, bin, flag, repo.Path, shellCmd)
+			results <- Result{
+				RepoName: name,
+				RepoPath: repo.Path,
+				VCS:      repo.ActiveBackend(),
+				Output:   res.Output,
+				ExitCode: res.ExitCode,
+				Err:      err,
+			}
 
 			return nil
 		},

@@ -191,16 +191,15 @@ func runGit(ctx context.Context, path string, args []string) (string, error) {
 	return buf.String(), nil
 }
 
-// trunkOriginHEAD is the short name for-each-ref reports for
-// refs/remotes/origin/HEAD.
-const trunkOriginHEAD = "origin/HEAD"
+// trunkOriginHEAD is the symbolic ref naming the remote's default branch.
+const trunkOriginHEAD = "refs/remotes/origin/HEAD"
 
 // trunkRefPatterns are the refs resolveTrunkRef looks up in a single
 // for-each-ref call: origin/HEAD's symref target (authoritative when set),
 // plus candidate branch names tried in priority order as a fallback.
 func trunkRefPatterns() []string {
 	return []string{
-		"refs/remotes/origin/HEAD",
+		trunkOriginHEAD,
 		"refs/heads/main", "refs/heads/master",
 		"refs/remotes/origin/main", "refs/remotes/origin/master",
 	}
@@ -251,7 +250,7 @@ func trunkLocalName(trunk string) string {
 // trunkCandidates that exists.
 func (b *Backend) resolveTrunkRef(ctx context.Context, path string) string {
 	args := append(
-		[]string{"for-each-ref", "--format=%(refname:short) %(symref:short)"},
+		[]string{"for-each-ref", "--format=%(refname) %(symref)"},
 		trunkRefPatterns()...,
 	)
 
@@ -266,11 +265,11 @@ func (b *Backend) resolveTrunkRef(ctx context.Context, path string) string {
 		name, symref, _ := strings.Cut(line, " ")
 
 		if name == trunkOriginHEAD && symref != "" {
-			return symref
+			return shortRef(symref)
 		}
 
 		if name != "" {
-			found[name] = true
+			found[shortRef(name)] = true
 		}
 	}
 
@@ -281,6 +280,16 @@ func (b *Backend) resolveTrunkRef(ctx context.Context, path string) string {
 	}
 
 	return ""
+}
+
+// shortRef strips the namespace from a full branch ref. git's own
+// %(refname:short) isn't used because it abbreviates origin/HEAD to "origin".
+func shortRef(ref string) string {
+	if name, ok := strings.CutPrefix(ref, "refs/remotes/"); ok {
+		return name
+	}
+
+	return strings.TrimPrefix(ref, "refs/heads/")
 }
 
 // knownRemotesUsing returns configured remote names for the repo at path,
@@ -315,35 +324,17 @@ func knownRemotes(ctx context.Context, path string) []string {
 func parseStatus(raw string, remotes []string) backend.RepoStatus {
 	var status backend.RepoStatus
 
-	bookmark := backend.BookmarkStatus{}
-
-	var ahead, behind int
-
-	hasUpstream := false
+	headers := make(map[string]string)
 
 	for line := range strings.SplitSeq(raw, "\n") {
-		if name, ok := strings.CutPrefix(line, "# branch.head "); ok {
-			status.Ref = name
-			bookmark.Name = name
+		if header, ok := strings.CutPrefix(line, "# "); ok {
+			key, value, _ := strings.Cut(header, " ")
+			headers[key] = value
 
 			continue
 		}
 
-		if upstream, ok := strings.CutPrefix(line, "# branch.upstream "); ok {
-			handleUpstream(&bookmark, upstream, remotes)
-
-			hasUpstream = true
-
-			continue
-		}
-
-		if ab, ok := strings.CutPrefix(line, "# branch.ab "); ok {
-			ahead, behind = handleAheadBehind(ab)
-
-			continue
-		}
-
-		if line == "" || line[0] == '#' {
+		if line == "" {
 			continue
 		}
 
@@ -355,19 +346,38 @@ func parseStatus(raw string, remotes []string) backend.RepoStatus {
 		status.Dirty = true
 	}
 
-	if hasUpstream {
-		bookmark.Ahead = ahead
-		bookmark.Behind = behind
-	}
-
-	if bookmark.Name != "" {
-		backend.ComputeBookmarkState(&bookmark)
-		status.Bookmarks = []backend.BookmarkStatus{bookmark}
+	if name := headers["branch.head"]; name != "" {
+		status.Ref = name
+		status.Bookmarks = []backend.BookmarkStatus{parseBranch(name, headers, remotes)}
 	}
 
 	status.OverallState = backend.WorstState(status.Bookmarks, status.Conflict)
 
 	return status
+}
+
+// parseBranch builds the checked-out branch's status from the "# branch.*"
+// headers of git status.
+func parseBranch(name string, headers map[string]string, remotes []string) backend.BookmarkStatus {
+	bookmark := backend.BookmarkStatus{Name: name}
+
+	upstream, hasUpstream := headers["branch.upstream"]
+	counts, hasCounts := headers["branch.ab"]
+
+	if hasUpstream {
+		handleUpstream(&bookmark, upstream, remotes)
+		bookmark.Ahead, bookmark.Behind = handleAheadBehind(counts)
+	}
+
+	backend.ComputeBookmarkState(&bookmark)
+
+	// git leaves the counts out when the upstream branch no longer exists, and
+	// also when there is no commit yet to compare it with.
+	if hasUpstream && !hasCounts && headers["branch.oid"] != "(initial)" {
+		bookmark.State = backend.RefStateGone
+	}
+
+	return bookmark
 }
 
 func handleUpstream(bookmark *backend.BookmarkStatus, upstream string, remotes []string) {

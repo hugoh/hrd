@@ -70,10 +70,7 @@ func (m *model) handleMainScreenClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd
 		return m, nil
 	}
 
-	visibleHeight := m.repoTable.Height()
-	firstVisible := max(0, m.cursor-visibleHeight)
-
-	row := firstVisible + (msg.Y - tableContentStart - 1)
+	row := m.firstVisibleRow() + (msg.Y - tableContentStart - 1)
 	if row >= len(names) {
 		return m, nil
 	}

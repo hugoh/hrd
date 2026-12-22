@@ -66,6 +66,9 @@ func TestRepoStatus_NeedsAttention(t *testing.T) {
 		{"dirty", RepoStatus{Dirty: true}, true},
 		{"local ahead (jj working copy)", RepoStatus{LocalAhead: 1}, true},
 		{"trunk ahead (unmerged commits)", RepoStatus{TrunkAhead: 1}, true},
+		{"upstream gone", RepoStatus{Bookmarks: []BookmarkStatus{{State: RefStateGone}}}, true},
+		{"conflicted", RepoStatus{Bookmarks: []BookmarkStatus{{State: RefStateDiverged}}}, true},
+		{"no remote", RepoStatus{Bookmarks: []BookmarkStatus{{State: RefStateNoRemote}}}, false},
 		{"not on trunk (zero ahead)", RepoStatus{NotOnTrunk: true}, true},
 		{
 			"bookmark ahead",

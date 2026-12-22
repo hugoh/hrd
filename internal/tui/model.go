@@ -280,7 +280,14 @@ func newModel(ctx context.Context, opts Options) (*model, error) {
 		}
 	}
 
-	groupFilter, err := resolveGroupFilter(opts.Group, persState.LastGroup, cfg)
+	// A group filter left from an earlier session could hide the very repos
+	// this one was opened for.
+	lastGroup := persState.LastGroup
+	if len(opts.Repos) > 0 {
+		lastGroup = ""
+	}
+
+	groupFilter, err := resolveGroupFilter(opts.Group, lastGroup, cfg)
 	if err != nil {
 		return nil, err
 	}

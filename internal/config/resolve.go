@@ -75,13 +75,30 @@ func (c *Config) ResolveRoots() []error {
 				continue
 			}
 
-			c.Repos[name] = Repo{Path: path, Groups: root.Groups}
+			c.Repos[name] = Repo{Path: path, Groups: slices.Clone(root.Groups)}
 		}
 	}
 
 	c.rebuildGroupsCache()
 
 	return errs
+}
+
+// Resolved returns a copy of c with the repos discovered under its Roots
+// merged in, leaving c as it can be saved. Like ResolveRoots, it returns
+// non-fatal issues separately.
+func (c *Config) Resolved() (Config, []error) {
+	out := *c
+	out.Repos = make(map[string]Repo, len(c.Repos))
+
+	for name, repo := range c.Repos {
+		repo.Groups = slices.Clone(repo.Groups)
+		out.Repos[name] = repo
+	}
+
+	errs := out.ResolveRoots()
+
+	return out, errs
 }
 
 // discoveredRepoName picks a config name for a repo discovered under root:
