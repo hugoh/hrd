@@ -32,17 +32,17 @@ concurrency:
 
 jobs:
   hk:
-    uses: hugoh/go-tools/.github/workflows/go-hk.yml@68f214ad34083758308a4e6e143694dd95a0deb3 # v1.37.0
+    uses: hugoh/go-tools/.github/workflows/go-hk.yml@63ff4f66654dda1883892c242ee3ba24a7420329 # v1.37.1
     permissions:
       contents: read
 
   goci:
-    uses: hugoh/go-tools/.github/workflows/go-ci.yml@68f214ad34083758308a4e6e143694dd95a0deb3 # v1.37.0
+    uses: hugoh/go-tools/.github/workflows/go-ci.yml@63ff4f66654dda1883892c242ee3ba24a7420329 # v1.37.1
     permissions:
       contents: read
 
   site:
-    uses: hugoh/gh-workflows/.github/workflows/pages-build.yml@e9fceed9af755dd11c63ff79048dd590118c9374 # v1.53.0
+    uses: hugoh/gh-workflows/.github/workflows/pages-build.yml@dc97bc8767de1fb20116293aa7fcb20fcdcf81df # v1.54.0
     permissions:
       contents: read
     with:
@@ -64,14 +64,14 @@ jobs:
   pages:
     needs: ci-gate
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    uses: hugoh/gh-workflows/.github/workflows/pages-deploy.yml@e9fceed9af755dd11c63ff79048dd590118c9374 # v1.53.0
+    uses: hugoh/gh-workflows/.github/workflows/pages-deploy.yml@dc97bc8767de1fb20116293aa7fcb20fcdcf81df # v1.54.0
     permissions:
       pages: write
       id-token: write
 
   release:
     needs: ci-gate
-    uses: hugoh/go-tools/.github/workflows/go-release.yml@68f214ad34083758308a4e6e143694dd95a0deb3 # v1.37.0
+    uses: hugoh/go-tools/.github/workflows/go-release.yml@63ff4f66654dda1883892c242ee3ba24a7420329 # v1.37.1
     permissions:
       contents: write
       id-token: write
