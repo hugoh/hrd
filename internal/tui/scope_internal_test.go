@@ -102,6 +102,24 @@ func TestCommandBar_BackendCommandWithoutMatchingRepoAlerts(t *testing.T) {
 	assert.Nil(t, m.resultsCh)
 }
 
+func TestCommandBar_AliasCannotShadowBuiltin(t *testing.T) {
+	m := mixedModel(t, map[string]string{"git": "!echo"})
+	m.cfg.Aliases["push"] = config.AliasSpec{Command: "!echo shadowed"}
+	m.opts.Builtins = map[string]bool{"push": true}
+
+	plan := m.planUnifiedCmd([]string{"g"}, "push --tags")
+	assert.Equal(t, []execRun{{names: []string{"g"}, cmd: "push --tags"}}, plan.runs)
+
+	suggestions := m.unifiedSuggestions()
+	assert.Contains(t, suggestions, "both")
+	assert.Len(
+		t,
+		suggestions,
+		len(vcsSubcommands)+2,
+		"push is listed once; both and up are aliases",
+	)
+}
+
 func TestCommandBar_InvalidVariantFailsOnlyItsRepos(t *testing.T) {
 	m := mixedModel(t, map[string]string{"git": `git log "`, "jj": "!echo for-jj"})
 

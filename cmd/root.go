@@ -33,6 +33,8 @@ const (
 	groupStatus = "status"
 	groupSync   = "sync"
 	groupExec   = "exec"
+
+	groupAliases = "aliases"
 )
 
 //nolint:gochecknoglobals // static help-output metadata, read-only after init
@@ -71,19 +73,30 @@ func buildCommands(cfgPath *string, aliases map[string]config.AliasSpec) []*cobr
 	}
 
 	if len(aliases) > 0 {
-		taken := map[string]bool{"help": true, "completion": true}
-		for _, c := range cmds {
-			taken[c.Name()] = true
-
-			for _, a := range c.Aliases {
-				taken[a] = true
-			}
-		}
-
-		cmds = append(cmds, aliasCommands(cfgPath, aliases, taken)...)
+		cmds = append(cmds, aliasCommands(cfgPath, aliases, builtinNames(cmds))...)
 	}
 
 	return cmds
+}
+
+// builtinNames returns the names, including alternative ones, that config
+// aliases can't take. Commands made for config aliases are left out.
+func builtinNames(cmds []*cobra.Command) map[string]bool {
+	names := map[string]bool{"help": true, "completion": true}
+
+	for _, c := range cmds {
+		if c.GroupID == groupAliases {
+			continue
+		}
+
+		names[c.Name()] = true
+
+		for _, a := range c.Aliases {
+			names[a] = true
+		}
+	}
+
+	return names
 }
 
 // group assigns cmd to the given help group and returns it, so it can be
@@ -210,7 +223,7 @@ $XDG_CONFIG_HOME/hrd/config.toml, falling back to ~/.config/hrd/config.toml.`,
 		SilenceErrors: true,
 		Args:          cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runTUIWithArgs(cmd.Context(), cfgPath, args)
+			return runTUIWithArgs(cmd, cfgPath, args)
 		},
 	}
 
@@ -222,7 +235,7 @@ $XDG_CONFIG_HOME/hrd/config.toml, falling back to ~/.config/hrd/config.toml.`,
 	root.AddGroup(commandGroups...)
 
 	if len(aliases) > 0 {
-		root.AddGroup(&cobra.Group{ID: "aliases", Title: "Aliases:"})
+		root.AddGroup(&cobra.Group{ID: groupAliases, Title: "Aliases:"})
 	}
 
 	root.AddCommand(buildCommands(&cfgPath, aliases)...)

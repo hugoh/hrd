@@ -543,6 +543,27 @@ func TestRootAction(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestRootTellsTUIBuiltinNames(t *testing.T) {
+	orig := runTUI
+
+	var builtins map[string]bool
+
+	runTUI = func(_ context.Context, opts tui.Options) error {
+		builtins = opts.Builtins
+
+		return nil
+	}
+
+	defer func() { runTUI = orig }()
+
+	cfgPath := aliasTestConfig(t, map[string]string{"push": "!echo", "sync": "pull"})
+	require.NoError(t, runHRD(t, cfgPath, []string{"tui"}))
+
+	assert.True(t, builtins["push"])
+	assert.True(t, builtins["st"], "alternative names count too")
+	assert.False(t, builtins["sync"], "a config alias isn't a built-in")
+}
+
 func TestRepoAddExistingPathOffersGroup(t *testing.T) { //nolint:funlen
 	tests := []struct {
 		name       string

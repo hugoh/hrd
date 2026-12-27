@@ -50,7 +50,7 @@ func aliasCmd(cfgPath *string, name string, spec config.AliasSpec) *cobra.Comman
 		Use:     name + " [repo|group...] [-- <extra args>]",
 		Short:   "alias for: " + aliasSummary(spec),
 		Long:    aliasHelp(spec),
-		GroupID: "aliases",
+		GroupID: groupAliases,
 		Args:    cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runAlias(cmd, args, cfgPath, spec)

@@ -2,12 +2,14 @@ package tui
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/hugoh/hrd/internal/backend"
 	"github.com/hugoh/hrd/internal/cmdspec"
+	"github.com/hugoh/hrd/internal/config"
 )
 
 func (m *model) handleInputKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -109,7 +111,7 @@ func (m *model) handleInputEnter() (tea.Model, tea.Cmd) {
 func (m *model) planUnifiedCmd(selected []string, cmdStr string) execPlan {
 	var plan execPlan
 
-	aliases := m.cfg.EffectiveAliases()
+	aliases := m.aliases()
 	runOf := make(map[string]int)
 
 	for _, name := range selected {
@@ -141,6 +143,18 @@ func (m *model) planUnifiedCmd(selected []string, cmdStr string) execPlan {
 	}
 
 	return plan
+}
+
+// aliases returns the aliases in effect, without those that would shadow a
+// built-in command; the CLI ignores them too, with a warning.
+func (m *model) aliases() map[string]config.AliasSpec {
+	aliases := m.cfg.EffectiveAliases()
+
+	maps.DeleteFunc(aliases, func(name string, _ config.AliasSpec) bool {
+		return m.opts.Builtins[name]
+	})
+
+	return aliases
 }
 
 func isBackend(prefix string) bool {
@@ -182,7 +196,7 @@ func (m *model) updateCompletions() tea.Cmd {
 // aliases for the unified command bar.
 func (m *model) unifiedSuggestions() []string {
 	suggestions := slices.Clone(vcsSubcommands)
-	for name := range m.cfg.EffectiveAliases() {
+	for name := range m.aliases() {
 		suggestions = append(suggestions, name)
 	}
 
