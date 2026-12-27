@@ -201,3 +201,36 @@ func TestSave_FollowsSymlink(t *testing.T) {
 		assert.Contains(t, string(data), "[repos.a]")
 	}
 }
+
+func TestSave_RemovalKeepsStandaloneComments(t *testing.T) {
+	const content = `[repos.a]
+path = '/a'
+# groups = ['old']
+
+# ===== Work =====
+
+# About b.
+[repos.b]
+path = '/b'
+
+# Remember to add infra.
+`
+
+	assert.Equal(t, `# ===== Work =====
+
+# About b.
+[repos.b]
+path = '/b'
+
+# Remember to add infra.
+`, saveEdited(t, content, func(c *Config) { c.RemoveRepo("a") }))
+
+	assert.Equal(t, `[repos.a]
+path = '/a'
+# groups = ['old']
+
+# ===== Work =====
+
+# Remember to add infra.
+`, saveEdited(t, content, func(c *Config) { c.RemoveRepo("b") }))
+}

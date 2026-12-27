@@ -334,9 +334,32 @@ func (d *document) replace(at span, text string) {
 func (d *document) removeEntry(kind, name string) {
 	for _, t := range d.tables {
 		if t.within(kind, name) {
-			d.replace(span{t.lead, t.end}, "")
+			d.replace(span{t.lead, d.sectionEnd(t)}, "")
 		}
 	}
+}
+
+// sectionEnd returns where t stops when it is removed: after its last value,
+// the comment lines directly below that and the blank lines setting it off.
+// Comments standing on their own further down aren't about t, and stay.
+func (d *document) sectionEnd(t table) int {
+	pos := t.bodyEnd
+
+	skipLines := func(match func(line []byte) bool) {
+		for pos < t.end {
+			next := d.lineEnd(pos)
+			if !match(bytes.TrimSpace(d.data[pos:next])) {
+				return
+			}
+
+			pos = next
+		}
+	}
+
+	skipLines(func(line []byte) bool { return bytes.HasPrefix(line, []byte("#")) })
+	skipLines(func(line []byte) bool { return len(line) == 0 })
+
+	return pos
 }
 
 func (d *document) renameEntry(kind, oldName, name string) error {
