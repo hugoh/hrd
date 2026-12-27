@@ -155,8 +155,8 @@ func configPathFromArgs(args []string) string {
 			}
 		case strings.HasPrefix(arg, "--"+flagConfig+"="):
 			return strings.TrimPrefix(arg, "--"+flagConfig+"=")
-		case strings.HasPrefix(arg, "-"+flagConfigShort+"="):
-			return strings.TrimPrefix(arg, "-"+flagConfigShort+"=")
+		case strings.HasPrefix(arg, "-"+flagConfigShort): // -cPATH or -c=PATH
+			return strings.TrimPrefix(strings.TrimPrefix(arg, "-"+flagConfigShort), "=")
 		}
 	}
 

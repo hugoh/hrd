@@ -133,6 +133,8 @@ func TestConfigPathFromArgs(t *testing.T) {
 		{name: "long flag", args: []string{"hrd", "--config", "/tmp/x.toml"}, want: "/tmp/x.toml"},
 		{name: "long equals", args: []string{"hrd", "--config=/tmp/x.toml"}, want: "/tmp/x.toml"},
 		{name: "short equals", args: []string{"hrd", "-c=/tmp/x.toml"}, want: "/tmp/x.toml"},
+		{name: "short attached", args: []string{"hrd", "-c/tmp/x.toml", "ls"}, want: "/tmp/x.toml"},
+		{name: "after --", args: []string{"hrd", "git", "--", "-c/tmp/x.toml"}, want: def},
 		{name: "dangling flag", args: []string{"hrd", "-c"}, want: def},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
