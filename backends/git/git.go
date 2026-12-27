@@ -181,6 +181,9 @@ func runGit(ctx context.Context, path string, args []string) (string, error) {
 	//nolint:gosec // internal git command execution
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = path
+	// Without this, git status takes the index lock to save refreshed file
+	// stats, which can make a git command the user runs meanwhile fail.
+	cmd.Env = append(cmd.Environ(), "GIT_OPTIONAL_LOCKS=0")
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 
