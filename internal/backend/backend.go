@@ -375,6 +375,20 @@ func ResetDetectCache() {
 	detectCache.Clear()
 }
 
+// Claims reports whether the named backend manages the directory at path. In
+// a colocated repo that can hold for several backends, not just the active one
+// Detect returns.
+func Claims(name, path string) bool {
+	be, err := ByName(name)
+	if err != nil {
+		return false
+	}
+
+	ok, err := be.Detect(path)
+
+	return err == nil && ok
+}
+
 var errNoKnownVCS = errors.New("no known VCS detected")
 
 // DetectAll returns all backends that claim the directory, in priority order

@@ -83,6 +83,25 @@ func TestCommandBar_AliasWithoutAnyVariantAlerts(t *testing.T) {
 	assert.Nil(t, m.resultsCh)
 }
 
+// Run in a jj-only repo, git would act on a git repo further up the tree.
+func TestCommandBar_BackendCommandSkipsOtherRepos(t *testing.T) {
+	m := mixedModel(t, nil)
+
+	results := runInput(t, m, "git version")
+	assert.Contains(t, results["g"].Output, "git version")
+	assert.Contains(t, results["j"].Output, "skipped")
+	assert.Equal(t, HistoryEntry{Prefix: "git", Command: "version"}, m.persState.History[0])
+}
+
+func TestCommandBar_BackendCommandWithoutMatchingRepoAlerts(t *testing.T) {
+	m := mixedModel(t, nil)
+	m.selected = map[string]bool{"j": true}
+	m.input.SetValue("git version")
+	m.handleInputEnter()
+	assert.Equal(t, modalAlert, m.modal)
+	assert.Nil(t, m.resultsCh)
+}
+
 func TestCommandBar_InvalidVariantFailsOnlyItsRepos(t *testing.T) {
 	m := mixedModel(t, map[string]string{"git": `git log "`, "jj": "!echo for-jj"})
 

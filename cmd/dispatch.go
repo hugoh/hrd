@@ -595,19 +595,11 @@ func replayGather(
 }
 
 func filterMatching(names []string, repos map[string]config.Repo, backendName string) []string {
-	bck, err := backend.ByName(backendName)
-	if err != nil {
-		return nil
-	}
-
 	var out []string
 
 	for _, n := range names {
-		if r, ok := repos[n]; ok {
-			ok, _ := bck.Detect(r.Path)
-			if ok {
-				out = append(out, n)
-			}
+		if r, ok := repos[n]; ok && backend.Claims(backendName, r.Path) {
+			out = append(out, n)
 		}
 	}
 

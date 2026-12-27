@@ -78,7 +78,7 @@ func (m *model) handleInputEnter() (tea.Model, tea.Cmd) {
 
 	if len(plan.runs) == 0 {
 		m.modal = modalAlert
-		m.alertMsg = "alias " + cmdStr + " has no command for the selected repos' backend"
+		m.alertMsg = cmdStr + ": not a command for the selected repos' backend"
 
 		return m, nil
 	}
@@ -91,7 +91,7 @@ func (m *model) handleInputEnter() (tea.Model, tea.Cmd) {
 
 	// What was typed is kept when it stands for several commands, so that
 	// running it again picks each repo's own.
-	prefix, cmd := "", cmdStr
+	prefix, cmd := parseUnifiedCmd(cmdStr)
 	if plan.single() {
 		prefix, cmd = plan.runs[0].prefix, plan.runs[0].cmd
 	}
@@ -103,7 +103,9 @@ func (m *model) handleInputEnter() (tea.Model, tea.Cmd) {
 
 // planUnifiedCmd expands an alias in cmdStr for each selected repo's own
 // backend and groups the repos by the resulting command. Repos whose backend
-// the alias doesn't cover are skipped.
+// the alias doesn't cover are skipped, and so are those not managed by the
+// backend the command names: git run in a jj repo would act on whichever git
+// repo happens to contain it.
 func (m *model) planUnifiedCmd(selected []string, cmdStr string) execPlan {
 	var plan execPlan
 
@@ -120,10 +122,15 @@ func (m *model) planUnifiedCmd(selected []string, cmdStr string) execPlan {
 			continue
 		}
 
+		prefix, cmd := parseUnifiedCmd(expanded)
+		if isBackend(prefix) && !backend.Claims(prefix, m.cfg.Repos[name].Path) {
+			plan.skipped = append(plan.skipped, name)
+
+			continue
+		}
+
 		i, seen := runOf[expanded]
 		if !seen {
-			prefix, cmd := parseUnifiedCmd(expanded)
-
 			i = len(plan.runs)
 			runOf[expanded] = i
 
@@ -134,6 +141,10 @@ func (m *model) planUnifiedCmd(selected []string, cmdStr string) execPlan {
 	}
 
 	return plan
+}
+
+func isBackend(prefix string) bool {
+	return slices.Contains(backend.Names(), prefix)
 }
 
 func (m *model) suggestionsActive() bool {

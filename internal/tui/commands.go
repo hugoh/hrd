@@ -125,7 +125,7 @@ type execRun struct {
 // one per backend for an alias with per-backend variants.
 type execPlan struct {
 	runs    []execRun
-	skipped []string // repos whose backend the alias has no command for
+	skipped []string // repos whose backend the command isn't for
 }
 
 func (p execPlan) single() bool {
@@ -165,7 +165,7 @@ func startPlan(
 			results <- runner.Result{
 				RepoName: name,
 				RepoPath: repos[name].Path,
-				Output:   "skipped: the alias has no command for this repo's backend\n",
+				Output:   "skipped: the command isn't for this repo's backend\n",
 			}
 		}
 
