@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -39,7 +41,8 @@ func loadStatusesCmd(m *model) tea.Cmd {
 // loadStatusesForCmd refreshes status for exactly the named repos, merging
 // results into m.statuses without disturbing cached statuses for repos left
 // out. Callers pass m.filteredRepos() for a full refresh, or a subset (e.g.
-// the repos a command just ran on) for a scoped one.
+// the repos a command just ran on) for a scoped one. It replaces any load in
+// progress, so the repos that one hasn't got to yet are loaded as well.
 func loadStatusesForCmd(m *model, names []string) tea.Cmd {
 	if m.statusCancel != nil {
 		m.statusCancel()
@@ -48,6 +51,8 @@ func loadStatusesForCmd(m *model, names []string) tea.Cmd {
 
 	m.statusGen++
 	gen := m.statusGen
+
+	names = m.withPending(names)
 
 	if len(names) == 0 {
 		return func() tea.Msg { return statusDoneMsg{gen: gen} }
@@ -72,6 +77,20 @@ func loadStatusesForCmd(m *model, names []string) tea.Cmd {
 	)
 
 	return tea.Batch(waitForStatus(m.statusCh, gen), m.spinnerTicks())
+}
+
+// withPending returns names followed by the other repos still waiting for
+// their status.
+func (m *model) withPending(names []string) []string {
+	out := slices.Clone(names)
+
+	for _, name := range slices.Sorted(maps.Keys(m.pending)) {
+		if _, ok := m.cfg.Repos[name]; ok && !slices.Contains(names, name) {
+			out = append(out, name)
+		}
+	}
+
+	return out
 }
 
 func streamNextStatusCmd(m *model) tea.Cmd {

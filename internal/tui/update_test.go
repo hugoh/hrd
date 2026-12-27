@@ -763,6 +763,24 @@ func TestHandleExecDoneSideEffectRefreshesOnlyTouchedRepos(t *testing.T) {
 	assert.Equal(t, map[string]bool{"r2": true}, m.pending)
 }
 
+// A command finishing during the initial load must not leave the repos not yet
+// loaded without a status.
+func TestHandleExecDoneSideEffectKeepsPendingRepos(t *testing.T) {
+	m := readyModel([]string{"r1", "r2", "r3"}, map[string]bool{})
+	m.ctx = t.Context()
+	m.executing = true
+	m.execSideEffect = true
+	m.execResults = []execResult{{name: "r2"}}
+	m.pending = map[string]bool{"r1": true, "removed": true}
+	m.cfg.Repos = map[string]config.Repo{
+		"r1": {Path: t.TempDir()}, "r2": {Path: t.TempDir()}, "r3": {Path: t.TempDir()},
+	}
+
+	m.handleExecDone(execDoneMsg{})
+
+	assert.Equal(t, map[string]bool{"r1": true, "r2": true}, m.pending)
+}
+
 func TestHandleExecDoneSideEffectNoResultsRefreshesAll(t *testing.T) {
 	m := &model{
 		ctx:            t.Context(),
