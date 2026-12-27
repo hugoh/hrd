@@ -179,6 +179,17 @@ func TestRunCommand_NonInteractiveDoesNotHangOnOrphanedChild(t *testing.T) {
 	)
 }
 
+func TestContextError(t *testing.T) {
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	require.ErrorIs(t, contextError(canceled, nil, time.Second), context.Canceled)
+	require.ErrorIs(t, contextError(t.Context(), exec.ErrWaitDelay, time.Second),
+		context.DeadlineExceeded, "the deadline has passed even if ctx hasn't noticed")
+	require.NoError(t, contextError(t.Context(), exec.ErrWaitDelay, 0), "there was no deadline")
+	require.NoError(t, contextError(t.Context(), assert.AnError, time.Second))
+}
+
 func TestRunTool_NoArgs(t *testing.T) {
 	_, err := RunTool(t.Context(), "echo", "", nil, false)
 	assert.ErrorIs(t, err, ErrNoArgs)

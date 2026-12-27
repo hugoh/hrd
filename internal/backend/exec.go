@@ -208,7 +208,7 @@ func runCommandTimeout(
 
 	err := cmd.Run()
 
-	if ctxErr := ctx.Err(); ctxErr != nil {
+	if ctxErr := contextError(ctx, err, timeout); ctxErr != nil {
 		// The subprocess was killed by our own deadline (or an ancestor
 		// context), not a plain non-zero exit: surface it as an
 		// infrastructure failure rather than unwrapping an exit code.
@@ -225,6 +225,21 @@ func runCommandTimeout(
 	}
 
 	return RunResult{Output: buf.String(), ExitCode: exitCode}, err
+}
+
+// contextError returns why ctx ended the command that failed with err, or nil
+// if it didn't. WaitDelay equals timeout and starts after it, so once that
+// expires the deadline has passed too, though ctx may not have noticed yet.
+func contextError(ctx context.Context, err error, timeout time.Duration) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr //nolint:wrapcheck // the caller adds the context
+	}
+
+	if timeout > 0 && errors.Is(err, exec.ErrWaitDelay) {
+		return context.DeadlineExceeded
+	}
+
+	return nil
 }
 
 // RunTool validates args and runs binary via RunCommand, wrapping any
