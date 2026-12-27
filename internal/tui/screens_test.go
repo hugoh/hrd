@@ -499,6 +499,20 @@ func TestHandleSelHistoryRestore(t *testing.T) {
 	assert.Equal(t, modalNone, m.modal, "modal should not be set when all repos exist")
 }
 
+func TestHandleSelHistoryRestoreClearsFilters(t *testing.T) {
+	m := readyModel([]string{"a", "b"}, map[string]bool{"b": true})
+	m.ctx = t.Context()
+	m.cfg.Repos = map[string]config.Repo{"a": {}, "b": {Groups: []string{"work"}}}
+	m.cfg.Groups = map[string]config.Group{"work": {Repos: []string{"b"}}}
+	m.groupFilter = "work"
+	m.nameFilter = "b"
+	m.attentionFilter = true
+
+	m.handleSelHistoryRestore([]string{"a"})
+
+	assert.Equal(t, []string{"a"}, m.selectedNames())
+}
+
 func TestHandleSelHistoryRestoreMissingRepo(t *testing.T) {
 	m := &model{
 		ctx:       t.Context(),
