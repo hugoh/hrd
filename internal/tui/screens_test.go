@@ -240,6 +240,22 @@ func TestHandleOutputKeyQ(t *testing.T) {
 	assert.Nil(t, cmd, "expected nil cmd when closing output with q")
 }
 
+func TestOutputCanBeReopenedAfterQ(t *testing.T) {
+	m := readyModel([]string{"a"}, map[string]bool{})
+	m.initOutput()
+	m.output.SetWidth(80)
+	m.output.SetHeight(10)
+	m.screen = screenOutput
+	m.output.SetContent("fetched")
+
+	m.handleQKey()
+	require.Equal(t, screenMain, m.screen)
+
+	m.handleMainKey(tea.KeyPressMsg{Code: 'o', Text: "o"})
+	assert.Equal(t, screenOutput, m.screen)
+	assert.Contains(t, m.output.View(), "fetched")
+}
+
 func TestHandleOutputKeyEnterClosesWhenDone(t *testing.T) {
 	m := &model{
 		screen:    screenOutput,
