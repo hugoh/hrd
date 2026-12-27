@@ -61,6 +61,15 @@ const bookmarkTmpl = `"{\"name\":" ++ json(name) ++ ` +
 	`",\"ahead\":" ++ if(tracked, json(tracking_behind_count.lower()), json(0)) ++ ` +
 	`",\"behind\":" ++ if(tracked, json(tracking_ahead_count.lower()), json(0)) ++ "}\n"`
 
+// headTmpl names the bookmark at a commit. It must not be bookmarks, which
+// also has other people's remote bookmarks at that commit.
+const headTmpl = "local_bookmarks.first().name()"
+
+// trunkTmpl lists the bookmarks at trunk(): remote ones as "<name>\t<remote>"
+// lines, then local ones as "<name>" lines. See trunkBookmark.
+const trunkTmpl = `remote_bookmarks.map(|b| b.name() ++ "\t" ++ b.remote() ++ "\n").join("") ++ ` +
+	`local_bookmarks.map(|b| b.name() ++ "\n").join("")`
+
 // wcDetail mirrors detailTmpl's JSON shape.
 type wcDetail struct {
 	ChangeID    string `json:"changeId"`
@@ -252,7 +261,7 @@ func (b *Backend) fetchWorkingCopyAndHead(
 
 	headArgs := append([]string{}, logBaseArgs...)
 	headArgs = append(headArgs, "-r", "::@ & bookmarks()", "-n", "1", ignoreWorkingCopyArg,
-		templateFlag, "bookmarks.first().name()")
+		templateFlag, headTmpl)
 
 	var wcOut, headOut string
 
@@ -353,16 +362,53 @@ func (b *Backend) fillTrunkStatus(
 	g.Go(func() error {
 		trunkArgs := append([]string{}, logBaseArgs...)
 		trunkArgs = append(trunkArgs, "-r", "trunk()", "-n", "1", ignoreWorkingCopyArg,
-			templateFlag, "bookmarks.first().name()")
+			templateFlag, trunkTmpl)
 
 		trunkOut, _ := b.runJJ(ctx, path, trunkArgs)
-		trunkName := strings.TrimSpace(trunkOut)
+		trunkName := trunkBookmark(trunkOut, headName)
 		status.NotOnTrunk = headName != "" && trunkName != "" && headName != trunkName
 
 		return nil
 	})
 
 	_ = g.Wait()
+}
+
+// trunkBookmark picks trunk's own bookmark from trunkTmpl's output, or ""
+// if there is none. jj doesn't say which one trunk() is defined by, and others
+// may sit at the same commit. So this goes by the names jj's default trunk()
+// looks for, preferring remote bookmarks since trunk() is normally one. Failing
+// that, headName gets the benefit of the doubt if it is among them.
+func trunkBookmark(raw, headName string) string {
+	var remote, local []string
+
+	for line := range strings.Lines(raw) {
+		name, remoteName, isRemote := strings.Cut(strings.TrimSpace(line), "\t")
+
+		switch {
+		case !isRemote:
+			local = append(local, name)
+		case remoteName != cmdGit: // a colocated repo's own git refs
+			remote = append(remote, name)
+		}
+	}
+
+	names := remote
+	if len(names) == 0 {
+		names = local
+	}
+
+	for _, name := range []string{"main", "master", "trunk", headName} {
+		if slices.Contains(names, name) {
+			return name
+		}
+	}
+
+	if len(names) == 0 {
+		return ""
+	}
+
+	return names[0]
 }
 
 // countRevs runs jj log -r <revset> --count and returns the number.
