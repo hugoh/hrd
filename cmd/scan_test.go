@@ -212,6 +212,33 @@ func TestRepoScanList(t *testing.T) {
 	assert.Contains(t, out, "work-app")
 }
 
+// scan reports resolved paths, while a repo added by hand may be tracked
+// through a symlink.
+func TestRepoScanRecognizesSymlinkedRepo(t *testing.T) {
+	backend.ResetDetectCache()
+
+	root := discovertest.Tree(t)
+	link := filepath.Join(t.TempDir(), "link")
+	require.NoError(t, os.Symlink(root, link))
+
+	cfgPath := setupTestConfig(t, config.Config{Repos: map[string]config.Repo{
+		"mine": {Path: filepath.Join(link, "oss", "app")},
+	}})
+
+	out := runAppCapture(
+		t,
+		cfgPath,
+		[]string{"repo", cmdNameScan, cmdNameScanLs, "--tracked", root},
+	)
+	assert.Contains(t, out, "mine")
+
+	require.NoError(t, runHRD(t, cfgPath, []string{"repo", cmdNameScan, cmdNameScanAdd, root}))
+
+	cfg, err := config.Load(cfgPath)
+	require.NoError(t, err)
+	assert.Len(t, cfg.Repos, 2, "only work/app is new")
+}
+
 func TestRepoScanListTracked(t *testing.T) {
 	root, cfgPath := scanTreeWithTrackedApp(t)
 

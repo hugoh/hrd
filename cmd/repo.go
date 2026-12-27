@@ -229,15 +229,7 @@ func applyBatch[T any](
 // samePath reports whether a and b name the same directory, following
 // symlinks when both exist on disk.
 func samePath(a, b string) bool {
-	if resolved, err := filepath.EvalSymlinks(a); err == nil {
-		a = resolved
-	}
-
-	if resolved, err := filepath.EvalSymlinks(b); err == nil {
-		b = resolved
-	}
-
-	return filepath.Clean(a) == filepath.Clean(b)
+	return config.CanonicalPath(a) == config.CanonicalPath(b)
 }
 
 // offerGroups adds the already-tracked repo name to any of groups it is
