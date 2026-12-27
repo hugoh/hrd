@@ -135,6 +135,20 @@ func TestRunCommand_NonInteractiveTimesOut(t *testing.T) {
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 }
 
+func TestRunCommand_TimeoutFromContext(t *testing.T) {
+	assert.Equal(t, defaultNonInteractiveTimeout, timeoutFrom(t.Context()))
+	assert.Zero(t, timeoutFrom(WithTimeout(t.Context(), 0)))
+
+	ctx := WithTimeout(t.Context(), 50*time.Millisecond)
+
+	_, err := RunCommand(ctx, "sleep", "", []string{"60"}, false)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+
+	res, err := RunCommand(ctx, "sleep", "", []string{"0.2"}, true)
+	require.NoError(t, err, "interactive commands have no limit")
+	assert.Zero(t, res.ExitCode)
+}
+
 func TestRunCommand_NonInteractiveDoesNotHangOnOrphanedChild(t *testing.T) {
 	// A backgrounded grandchild ("sleep 3 &") outlives its parent shell,
 	// which exits almost immediately, and inherits the same stdout/stderr

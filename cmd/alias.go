@@ -278,7 +278,14 @@ func runAliasSubcmd(
 	}
 
 	return dispatch(names, label, func(resultCh chan<- runner.Result) {
-		ch := runner.VCSSubcmd(ctx, cfg.Repos, names, op, args, cfg.Settings.Concurrency)
+		ch := runner.VCSSubcmd(
+			cfg.Settings.CommandContext(ctx),
+			cfg.Repos,
+			names,
+			op,
+			args,
+			cfg.Settings.Concurrency,
+		)
 		for res := range ch {
 			resultCh <- res
 		}

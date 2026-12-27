@@ -264,7 +264,7 @@ func execPlanCmd(m *model, plan execPlan, label string) tea.Cmd {
 
 	concurrency := m.cfg.Settings.Concurrency
 
-	resultsCh, err := startPlan(ctx, m.cfg.Repos, plan, concurrency)
+	resultsCh, err := startPlan(m.cfg.Settings.CommandContext(ctx), m.cfg.Repos, plan, concurrency)
 	if err != nil {
 		m.executing = false
 		m.resultsCh = nil

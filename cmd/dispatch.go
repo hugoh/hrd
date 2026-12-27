@@ -353,7 +353,7 @@ func vcsSubcmdCmd(cfgPath *string, subcmd, usage string) *cobra.Command {
 
 			return dispatch(names, subcmd, func(resultCh chan<- runner.Result) {
 				ch := runner.VCSSubcmd(
-					ctx,
+					scope.cfg.Settings.CommandContext(ctx),
 					scope.cfg.Repos,
 					names,
 					subcmd,
@@ -755,7 +755,7 @@ func dispatchNonInteractive(
 	}
 
 	dispatchCh, err := runner.Dispatch(
-		ctx,
+		cfg.Settings.CommandContext(ctx),
 		cfg.Repos,
 		names,
 		backendName,

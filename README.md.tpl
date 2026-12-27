@@ -243,6 +243,7 @@ groups = ["personal"]
 
 [settings]
 concurrency = 8
+timeout = "2m"                  # limit per repo for git/jj commands ("0" = none); not for shell commands or -i
 
 [aliases]
 sync = "pull --rebase"          # per-repo routing (git pull / jj git fetch + rebase)

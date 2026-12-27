@@ -22,6 +22,22 @@ var ErrNoArgs = errors.New("no arguments provided")
 // stuck repo can't stall an entire bulk operation forever.
 const defaultNonInteractiveTimeout = 2 * time.Minute
 
+type timeoutKey struct{}
+
+// WithTimeout returns a context in which RunCommand's time limit is timeout
+// instead of the default; 0 means none.
+func WithTimeout(ctx context.Context, timeout time.Duration) context.Context {
+	return context.WithValue(ctx, timeoutKey{}, timeout)
+}
+
+func timeoutFrom(ctx context.Context) time.Duration {
+	if timeout, ok := ctx.Value(timeoutKey{}).(time.Duration); ok {
+		return timeout
+	}
+
+	return defaultNonInteractiveTimeout
+}
+
 // gitSSHCommandEnv returns the GIT_SSH_COMMAND value to use for
 // non-interactive runs in path: ssh's own -oBatchMode=yes, which makes ssh
 // fail immediately on a passphrase prompt or an unknown/changed host key
@@ -117,8 +133,9 @@ func ExtractExitCode(err error) (int, bool) {
 // (GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND with -oBatchMode=yes) so a repo
 // needing auth fails fast instead of blocking on /dev/tty — which callers
 // running many repos concurrently (or under a TUI that owns the terminal)
-// could never satisfy anyway. A bounded timeout (defaultNonInteractiveTimeout)
-// backstops any prompt path these env vars don't cover.
+// could never satisfy anyway. A bounded timeout (defaultNonInteractiveTimeout,
+// unless ctx is from WithTimeout) backstops any prompt path these env vars
+// don't cover.
 // ExitError is unwrapped: the exit code is set on the result and the error is
 // cleared (non-zero exit is not considered an infrastructure failure).
 func RunCommand(
@@ -128,7 +145,7 @@ func RunCommand(
 	args []string,
 	interactive bool,
 ) (RunResult, error) {
-	return runCommandTimeout(ctx, binary, path, args, interactive, defaultNonInteractiveTimeout)
+	return runCommandTimeout(ctx, binary, path, args, interactive, timeoutFrom(ctx))
 }
 
 // RunShell runs shellCmd through the given shell binary and command flag,
