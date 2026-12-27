@@ -861,8 +861,8 @@ func TestBackend_Status_TrunkAhead(t *testing.T) {
 					return cleanWCJSON, nil
 				}
 
-				if slices.Contains(args, headTmpl) {
-					return "", nil
+				if slices.Contains(args, trunkTmpl) {
+					return "trunk\n", nil
 				}
 
 				if slices.Contains(args, "trunk()..@") && slices.Contains(args, "--count") {
@@ -903,7 +903,7 @@ func TestBackend_Status_NotOnTrunk(t *testing.T) {
 				case slices.Contains(args, headTmpl):
 					return tt.headName + "\n", nil
 				case slices.Contains(args, trunkTmpl):
-					return tt.trunkName + "\torigin\n", nil
+					return "trunk\n" + tt.trunkName + "\torigin\n", nil
 				}
 
 				return "", nil
@@ -914,6 +914,25 @@ func TestBackend_Status_NotOnTrunk(t *testing.T) {
 			assert.Equal(t, tt.wantNotOnTrunk, st.NotOnTrunk)
 		})
 	}
+}
+
+// Without a trunk, nothing can be unmerged into it.
+func TestBackend_Status_NoTrunk(t *testing.T) {
+	dir := initJJRepo(t)
+
+	for _, args := range [][]string{
+		{"commit", "-m", "one"}, {"commit", "-m", "two"}, {"bookmark", "create", "main", "-r", "@-"},
+	} {
+		c := exec.CommandContext(t.Context(), "jj", args...)
+		c.Dir = dir
+		out, err := c.CombinedOutput()
+		require.NoError(t, err, string(out))
+	}
+
+	st, err := (&Backend{}).Status(t.Context(), dir)
+	require.NoError(t, err)
+	assert.Zero(t, st.TrunkAhead)
+	assert.False(t, st.NeedsAttention())
 }
 
 func TestTrunkBookmark(t *testing.T) {

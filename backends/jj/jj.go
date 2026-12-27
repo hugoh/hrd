@@ -66,8 +66,9 @@ const bookmarkTmpl = `"{\"name\":" ++ json(name) ++ ` +
 const headTmpl = "local_bookmarks.first().name()"
 
 // trunkTmpl lists the bookmarks at trunk(): remote ones as "<name>\t<remote>"
-// lines, then local ones as "<name>" lines. See trunkBookmark.
-const trunkTmpl = `remote_bookmarks.map(|b| b.name() ++ "\t" ++ b.remote() ++ "\n").join("") ++ ` +
+// lines, then local ones as "<name>" lines. See trunkBookmark. The first line
+// is always there, to tell a trunk without bookmarks from no trunk.
+const trunkTmpl = `"trunk\n" ++ remote_bookmarks.map(|b| b.name() ++ "\t" ++ b.remote() ++ "\n").join("") ++ ` +
 	`local_bookmarks.map(|b| b.name() ++ "\n").join("")`
 
 // wcDetail mirrors detailTmpl's JSON shape.
@@ -342,39 +343,49 @@ func (b *Backend) fillBookmarkTracking(
 
 // fillTrunkStatus computes TrunkAhead (commits on @ not reachable from
 // trunk()) and NotOnTrunk (whether headName differs from trunk's own
-// bookmark), running both queries concurrently.
+// bookmark), running both queries concurrently. Both are left unset without a
+// trunk: trunk() is then the root commit, making all of history unmerged.
 func (b *Backend) fillTrunkStatus(
 	ctx context.Context,
 	path, headName string,
 	status *backend.RepoStatus,
 ) {
-	var g errgroup.Group
+	var (
+		g        errgroup.Group
+		unmerged int
+		trunkOut string
+	)
 
 	g.Go(func() error {
-		status.TrunkAhead = b.countRevs(ctx, path, "trunk()..@")
-		if status.TrunkAhead > 0 {
-			status.TrunkAhead--
-		}
+		unmerged = b.countRevs(ctx, path, "trunk()..@")
 
 		return nil
 	})
 
 	g.Go(func() error {
 		trunkArgs := append([]string{}, logBaseArgs...)
-		trunkArgs = append(trunkArgs, "-r", "trunk()", "-n", "1", ignoreWorkingCopyArg,
+		trunkArgs = append(trunkArgs, "-r", "trunk() ~ root()", "-n", "1", ignoreWorkingCopyArg,
 			templateFlag, trunkTmpl)
 
-		trunkOut, _ := b.runJJ(ctx, path, trunkArgs)
-		trunkName := trunkBookmark(trunkOut, headName)
-		status.NotOnTrunk = headName != "" && trunkName != "" && headName != trunkName
+		trunkOut, _ = b.runJJ(ctx, path, trunkArgs)
 
 		return nil
 	})
 
 	_ = g.Wait()
+
+	_, bookmarks, hasTrunk := strings.Cut(trunkOut, "\n")
+	if !hasTrunk {
+		return
+	}
+
+	status.TrunkAhead = max(unmerged-1, 0) // @ itself doesn't count
+
+	trunkName := trunkBookmark(bookmarks, headName)
+	status.NotOnTrunk = headName != "" && trunkName != "" && headName != trunkName
 }
 
-// trunkBookmark picks trunk's own bookmark from trunkTmpl's output, or ""
+// trunkBookmark picks trunk's own bookmark from trunkTmpl's bookmarks, or ""
 // if there is none. jj doesn't say which one trunk() is defined by, and others
 // may sit at the same commit. So this goes by the names jj's default trunk()
 // looks for, preferring remote bookmarks since trunk() is normally one. Failing
