@@ -86,7 +86,7 @@ func (b *Backend) Status(ctx context.Context, path string) (backend.RepoStatus, 
 	})
 
 	if err := g.Wait(); err != nil {
-		return backend.RepoStatus{}, fmt.Errorf("git status: %w", err)
+		return backend.RepoStatus{}, err //nolint:wrapcheck // runGit adds the context
 	}
 
 	status := parseStatus(out, remotes)
@@ -176,19 +176,21 @@ func (b *Backend) runGit(ctx context.Context, path string, args []string) (strin
 
 // runGit is a helper for internal status queries.
 func runGit(ctx context.Context, path string, args []string) (string, error) {
-	var buf bytes.Buffer
+	var stdout, stderr bytes.Buffer
 
 	//nolint:gosec // internal git command execution
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = path
-	cmd.Stdout = &buf
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
 
 	err := cmd.Run()
 	if err != nil {
-		return "", fmt.Errorf("git %s: %w", args[0], err)
+		//nolint:wrapcheck // QueryError adds the context
+		return "", backend.QueryError("git", args[0], err, stderr.String())
 	}
 
-	return buf.String(), nil
+	return stdout.String(), nil
 }
 
 // trunkOriginHEAD is the symbolic ref naming the remote's default branch.

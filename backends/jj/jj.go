@@ -281,7 +281,7 @@ func (b *Backend) fetchWorkingCopyAndHead(
 	})
 
 	if err := g.Wait(); err != nil {
-		return backend.RepoStatus{}, "", fmt.Errorf("jj log: %w", err)
+		return backend.RepoStatus{}, "", err //nolint:wrapcheck // runJJ adds the context
 	}
 
 	status, err := parseWorkingCopy(wcOut)
@@ -519,7 +519,8 @@ func defaultRunJJ(ctx context.Context, path string, args []string) (string, erro
 
 	err := cmd.Run()
 	if err != nil {
-		return "", fmt.Errorf("jj %s: %w\n%s", args[0], err, stderr.String())
+		//nolint:wrapcheck // QueryError adds the context
+		return "", backend.QueryError("jj", args[0], err, stderr.String())
 	}
 
 	return stdout.String(), nil

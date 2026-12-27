@@ -347,7 +347,8 @@ func TestBackend_Status_NoRepo(t *testing.T) {
 	dir := t.TempDir()
 	b := &Backend{}
 	_, err := b.Status(t.Context(), dir)
-	assert.Error(t, err)
+	require.Error(t, err)
+	assert.Regexp(t, `^git status: not a git repository.* \(exit status 128\)$`, err.Error())
 }
 
 func TestBackend_Status_TrunkAhead_OriginHead(t *testing.T) {

@@ -256,3 +256,27 @@ func TestRunCommand_NonInteractiveLeavesGitSSHAlone(t *testing.T) {
 
 	assert.Equal(t, "unset", sshCommandIn(t, t.TempDir()))
 }
+
+func TestQueryError(t *testing.T) {
+	for _, tt := range []struct {
+		name, stderr, want string
+	}{
+		{name: "no reason", want: "git status: " + assert.AnError.Error()},
+		{
+			name:   "marked line among others",
+			stderr: "warning: odd config\nfatal: not a git repository\nhint: try init\n",
+			want:   "git status: not a git repository (" + assert.AnError.Error() + ")",
+		},
+		{
+			name:   "unmarked",
+			stderr: "\nsomething broke\nmore\n",
+			want:   "git status: something broke (" + assert.AnError.Error() + ")",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			err := QueryError("git", "status", assert.AnError, tt.stderr)
+			require.ErrorIs(t, err, assert.AnError)
+			assert.Equal(t, tt.want, err.Error())
+		})
+	}
+}

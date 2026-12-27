@@ -234,6 +234,41 @@ func RunTool(
 	return res, nil
 }
 
+// QueryError describes a failed status query by the reason the tool gave on
+// stderr, on one line since it is shown in a table cell. Without a reason, it
+// is described by err alone.
+func QueryError(binary, subcmd string, err error, stderr string) error {
+	reason := failureReason(stderr)
+	if reason == "" {
+		return fmt.Errorf("%s %s: %w", binary, subcmd, err)
+	}
+
+	return fmt.Errorf("%s %s: %s (%w)", binary, subcmd, reason, err)
+}
+
+// failureReason picks the line of stderr that says what went wrong: the first
+// one marked as an error, as warnings may precede it and hints follow it, or
+// else the first one.
+func failureReason(stderr string) string {
+	first := ""
+
+	for line := range strings.Lines(stderr) {
+		line = strings.TrimSpace(line)
+
+		for _, prefix := range []string{"fatal: ", "error: ", "Error: "} {
+			if reason, ok := strings.CutPrefix(line, prefix); ok {
+				return reason
+			}
+		}
+
+		if first == "" {
+			first = line
+		}
+	}
+
+	return first
+}
+
 // DetectDir returns true if the directory at path contains a directory with
 // the given marker name (e.g. ".git" or ".jj").
 func DetectDir(path, marker string) (bool, error) {

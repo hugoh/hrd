@@ -756,6 +756,15 @@ func TestDefaultRunJJ_StderrDoesNotCorruptStdout(t *testing.T) {
 	assert.JSONEq(t, `{"changeId":"abc"}`, out)
 }
 
+func TestDefaultRunJJ_ErrorSaysWhyOnOneLine(t *testing.T) {
+	backendtest.RequireExternalBinary(t, "jj")
+
+	_, err := defaultRunJJ(t.Context(), t.TempDir(), []string{"log"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "jj log: There is no jj repo in")
+	assert.NotContains(t, err.Error(), "\n")
+}
+
 func TestBackend_Status_MalformedWorkingCopyOutput(t *testing.T) {
 	// A stray warning line in runJJFn's output (e.g. from a jj version that
 	// still emits one on stdout) must corrupt the JSON. Status must
