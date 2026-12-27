@@ -69,6 +69,12 @@ func TestResolveGroupFilterFallsBackToLastGroup(t *testing.T) {
 	assert.Equal(t, "personal", got)
 }
 
+func TestResolveGroupFilterRestoresUngrouped(t *testing.T) {
+	got, err := resolveGroupFilter("", config.ReservedNone, testGroupConfig())
+	require.NoError(t, err)
+	assert.Equal(t, config.ReservedNone, got)
+}
+
 func TestResolveGroupFilterLastGroupNotInConfig(t *testing.T) {
 	got, err := resolveGroupFilter("", "nonexistent", testGroupConfig())
 	require.NoError(t, err)

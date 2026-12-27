@@ -330,13 +330,19 @@ func resolveGroupFilter(optGroup, lastGroup string, cfg config.Config) (string, 
 		return "", fmt.Errorf("%w: %s", errUnknownGroup, optGroup)
 	}
 
-	if lastGroup != "" {
-		if _, ok := cfg.Groups[lastGroup]; ok {
-			return lastGroup, nil
-		}
+	if isGroupFilter(lastGroup, cfg) {
+		return lastGroup, nil
 	}
 
 	return "", nil
+}
+
+// isGroupFilter reports whether filter is a group in cfg or the pseudo-group
+// of ungrouped repos.
+func isGroupFilter(filter string, cfg config.Config) bool {
+	_, ok := cfg.Groups[filter]
+
+	return ok || filter == config.ReservedNone
 }
 
 // adjacentOffset returns the nearest entry in offsets (ascending) strictly
