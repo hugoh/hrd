@@ -84,7 +84,7 @@ Status symbols at a glance:
 Run `hrd` (or `hrd tui`) to open the full-screen terminal UI:
 
 - Browse all tracked repos in a sortable table.
-- Filter by group with `@` — type `@work` to show only work repos, or select individual repos with `Space`. `[ungrouped]`/`[attention]` (alongside `[all]`) filter to repos in no group, or repos needing attention (dirty / out of sync / unmerged into trunk), respectively. `*` toggles the attention filter directly without opening the picker.
+- Filter by group with `@` — type `@work` to show only work repos, or select individual repos with `Space`. The picker also has `[all]`, and `[ungrouped]` for repos in no group. `*` toggles a filter, on top of any other, to repos needing attention (dirty / out of sync / unmerged into trunk).
 - Type-to-filter with `/` — fuzzy-match repos by name as you type; `Enter` keeps the filter, `Esc` clears it.
 - Run VCS commands (`status`, `diff`, `log`, `fetch`, `pull`, `push`) from a single key press — results stream in live as each repo completes.
 - The command palette (`:`) gives access to every subcommand without leaving the TUI.
@@ -266,7 +266,7 @@ Contributions are very welcome! Please open an issue or submit a pull request. S
 
 ### Adding a backend
 
-Implement the `Backend` interface in a new package, add a `Register()` function that calls `backend.Register()`, and call it from `main.go`'s `Run()` function. The interface is four methods: `Name`, `Detect`, `Status`, and `Run`.
+Implement the `Backend` interface in a new package, add a `Register()` function that calls `backend.Register()`, and call it from `main.go`'s `Run()` function. The interface is seven methods: `Name`, `Priority`, `Detect`, `Status`, `SubcommandArgs`, `Subcommands`, and `Run`.
 
 ---
 
