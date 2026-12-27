@@ -244,6 +244,11 @@ func shellJoin(args []string) string {
 		return args[0]
 	}
 
+	return shQuoteArgs(args)
+}
+
+// shQuoteArgs joins args into a string that sh splits back into the same args.
+func shQuoteArgs(args []string) string {
 	quoted := make([]string, len(args))
 	for i, a := range args {
 		quoted[i] = shQuote(a)

@@ -224,7 +224,7 @@ func runAliasExpansion(
 	if prefix == cmdspec.PrefixShell {
 		sh := rest
 		if len(extraArgs) > 0 {
-			sh += " " + shellJoin(extraArgs)
+			sh += " " + shQuoteArgs(extraArgs)
 		}
 
 		return runShell(ctx, cfg, names, sh, interactive)
@@ -274,7 +274,7 @@ func runAliasSubcmd(
 
 	label := op
 	if len(args) > 0 {
-		label += " " + shellJoin(args)
+		label += " " + shQuoteArgs(args)
 	}
 
 	return dispatch(names, label, func(resultCh chan<- runner.Result) {

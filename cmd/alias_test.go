@@ -61,6 +61,18 @@ func TestAliasShellExtraArgs(t *testing.T) {
 	assert.Contains(t, out, "extra words")
 }
 
+func TestAliasShellQuotesSingleExtraArg(t *testing.T) {
+	backend.ResetDetectCache()
+
+	cfgPath := aliasTestConfig(t, map[string]string{"show": `!printf '<%s>\n'`})
+
+	out := runAppCapture(t, cfgPath, []string{"show", "--", "two words"})
+	assert.Contains(t, out, "\n<two words>\n")
+
+	out = runAppCapture(t, cfgPath, []string{"show", "--", "$(echo ran)"})
+	assert.Contains(t, out, "\n<$(echo ran)>\n")
+}
+
 func TestAliasBareSubcmd(t *testing.T) {
 	backend.ResetDetectCache()
 
