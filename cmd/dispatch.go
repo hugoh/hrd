@@ -244,6 +244,11 @@ func shellJoin(args []string) string {
 		return args[0]
 	}
 
+	return shQuoteArgs(args)
+}
+
+// shQuoteArgs joins args into a string that sh splits back into the same args.
+func shQuoteArgs(args []string) string {
 	quoted := make([]string, len(args))
 	for i, a := range args {
 		quoted[i] = shQuote(a)
@@ -348,7 +353,7 @@ func vcsSubcmdCmd(cfgPath *string, subcmd, usage string) *cobra.Command {
 
 			return dispatch(names, subcmd, func(resultCh chan<- runner.Result) {
 				ch := runner.VCSSubcmd(
-					ctx,
+					scope.cfg.Settings.CommandContext(ctx),
 					scope.cfg.Repos,
 					names,
 					subcmd,
@@ -595,19 +600,11 @@ func replayGather(
 }
 
 func filterMatching(names []string, repos map[string]config.Repo, backendName string) []string {
-	bck, err := backend.ByName(backendName)
-	if err != nil {
-		return nil
-	}
-
 	var out []string
 
 	for _, n := range names {
-		if r, ok := repos[n]; ok {
-			ok, _ := bck.Detect(r.Path)
-			if ok {
-				out = append(out, n)
-			}
+		if r, ok := repos[n]; ok && backend.Claims(backendName, r.Path) {
+			out = append(out, n)
 		}
 	}
 
@@ -758,7 +755,7 @@ func dispatchNonInteractive(
 	}
 
 	dispatchCh, err := runner.Dispatch(
-		ctx,
+		cfg.Settings.CommandContext(ctx),
 		cfg.Repos,
 		names,
 		backendName,

@@ -83,6 +83,43 @@ func TestCommandBar_AliasWithoutAnyVariantAlerts(t *testing.T) {
 	assert.Nil(t, m.resultsCh)
 }
 
+// Run in a jj-only repo, git would act on a git repo further up the tree.
+func TestCommandBar_BackendCommandSkipsOtherRepos(t *testing.T) {
+	m := mixedModel(t, nil)
+
+	results := runInput(t, m, "git version")
+	assert.Contains(t, results["g"].Output, "git version")
+	assert.Contains(t, results["j"].Output, "skipped")
+	assert.Equal(t, HistoryEntry{Prefix: "git", Command: "version"}, m.persState.History[0])
+}
+
+func TestCommandBar_BackendCommandWithoutMatchingRepoAlerts(t *testing.T) {
+	m := mixedModel(t, nil)
+	m.selected = map[string]bool{"j": true}
+	m.input.SetValue("git version")
+	m.handleInputEnter()
+	assert.Equal(t, modalAlert, m.modal)
+	assert.Nil(t, m.resultsCh)
+}
+
+func TestCommandBar_AliasCannotShadowBuiltin(t *testing.T) {
+	m := mixedModel(t, map[string]string{"git": "!echo"})
+	m.cfg.Aliases["push"] = config.AliasSpec{Command: "!echo shadowed"}
+	m.opts.Builtins = map[string]bool{"push": true}
+
+	plan := m.planUnifiedCmd([]string{"g"}, "push --tags")
+	assert.Equal(t, []execRun{{names: []string{"g"}, cmd: "push --tags"}}, plan.runs)
+
+	suggestions := m.unifiedSuggestions()
+	assert.Contains(t, suggestions, "both")
+	assert.Len(
+		t,
+		suggestions,
+		len(vcsSubcommands)+2,
+		"push is listed once; both and up are aliases",
+	)
+}
+
 func TestCommandBar_InvalidVariantFailsOnlyItsRepos(t *testing.T) {
 	m := mixedModel(t, map[string]string{"git": `git log "`, "jj": "!echo for-jj"})
 

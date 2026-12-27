@@ -55,11 +55,20 @@ func (f statusFilter) matches(st backend.RepoStatus) bool {
 		return true
 	}
 
-	if f.ahead && st.LocalAhead > 0 {
+	if f.ahead && (st.LocalAhead > 0 || neverPushed(st)) {
 		return true
 	}
 
 	return slices.ContainsFunc(st.Bookmarks, f.matchesBookmark)
+}
+
+// neverPushed reports whether st has commits that aren't in trunk on a branch
+// or bookmark without a remote, which hence has no ahead count.
+func neverPushed(st backend.RepoStatus) bool {
+	return st.TrunkAhead > 0 &&
+		!slices.ContainsFunc(st.Bookmarks, func(bm backend.BookmarkStatus) bool {
+			return bm.Remote != ""
+		})
 }
 
 func (f statusFilter) matchesBookmark(bm backend.BookmarkStatus) bool {

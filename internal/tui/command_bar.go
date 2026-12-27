@@ -2,12 +2,14 @@ package tui
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/hugoh/hrd/internal/backend"
 	"github.com/hugoh/hrd/internal/cmdspec"
+	"github.com/hugoh/hrd/internal/config"
 )
 
 func (m *model) handleInputKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -78,7 +80,7 @@ func (m *model) handleInputEnter() (tea.Model, tea.Cmd) {
 
 	if len(plan.runs) == 0 {
 		m.modal = modalAlert
-		m.alertMsg = "alias " + cmdStr + " has no command for the selected repos' backend"
+		m.alertMsg = cmdStr + ": not a command for the selected repos' backend"
 
 		return m, nil
 	}
@@ -91,7 +93,7 @@ func (m *model) handleInputEnter() (tea.Model, tea.Cmd) {
 
 	// What was typed is kept when it stands for several commands, so that
 	// running it again picks each repo's own.
-	prefix, cmd := "", cmdStr
+	prefix, cmd := parseUnifiedCmd(cmdStr)
 	if plan.single() {
 		prefix, cmd = plan.runs[0].prefix, plan.runs[0].cmd
 	}
@@ -103,11 +105,13 @@ func (m *model) handleInputEnter() (tea.Model, tea.Cmd) {
 
 // planUnifiedCmd expands an alias in cmdStr for each selected repo's own
 // backend and groups the repos by the resulting command. Repos whose backend
-// the alias doesn't cover are skipped.
+// the alias doesn't cover are skipped, and so are those not managed by the
+// backend the command names: git run in a jj repo would act on whichever git
+// repo happens to contain it.
 func (m *model) planUnifiedCmd(selected []string, cmdStr string) execPlan {
 	var plan execPlan
 
-	aliases := m.cfg.EffectiveAliases()
+	aliases := m.aliases()
 	runOf := make(map[string]int)
 
 	for _, name := range selected {
@@ -120,10 +124,15 @@ func (m *model) planUnifiedCmd(selected []string, cmdStr string) execPlan {
 			continue
 		}
 
+		prefix, cmd := parseUnifiedCmd(expanded)
+		if isBackend(prefix) && !backend.Claims(prefix, m.cfg.Repos[name].Path) {
+			plan.skipped = append(plan.skipped, name)
+
+			continue
+		}
+
 		i, seen := runOf[expanded]
 		if !seen {
-			prefix, cmd := parseUnifiedCmd(expanded)
-
 			i = len(plan.runs)
 			runOf[expanded] = i
 
@@ -134,6 +143,22 @@ func (m *model) planUnifiedCmd(selected []string, cmdStr string) execPlan {
 	}
 
 	return plan
+}
+
+// aliases returns the aliases in effect, without those that would shadow a
+// built-in command; the CLI ignores them too, with a warning.
+func (m *model) aliases() map[string]config.AliasSpec {
+	aliases := m.cfg.EffectiveAliases()
+
+	maps.DeleteFunc(aliases, func(name string, _ config.AliasSpec) bool {
+		return m.opts.Builtins[name]
+	})
+
+	return aliases
+}
+
+func isBackend(prefix string) bool {
+	return slices.Contains(backend.Names(), prefix)
 }
 
 func (m *model) suggestionsActive() bool {
@@ -171,7 +196,7 @@ func (m *model) updateCompletions() tea.Cmd {
 // aliases for the unified command bar.
 func (m *model) unifiedSuggestions() []string {
 	suggestions := slices.Clone(vcsSubcommands)
-	for name := range m.cfg.EffectiveAliases() {
+	for name := range m.aliases() {
 		suggestions = append(suggestions, name)
 	}
 

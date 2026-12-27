@@ -345,3 +345,19 @@ path = "`+t.TempDir()+`"
 	assert.NotContains(t, m.cfg.Repos, "alpha",
 		"vanished repo must not be resurrected by addSelectedToGroup")
 }
+
+func TestApplyConfigGroupFilter(t *testing.T) {
+	fresh := config.Config{
+		Repos:  map[string]config.Repo{"a": {}, "b": {Groups: []string{"work"}}},
+		Groups: map[string]config.Group{"work": {Repos: []string{"b"}}},
+	}
+
+	for filter, want := range map[string]string{
+		config.ReservedNone: config.ReservedNone, "work": "work", "gone": "",
+	} {
+		m := readyModel([]string{"a"}, map[string]bool{})
+		m.groupFilter = filter
+		m.applyConfig(fresh)
+		assert.Equal(t, want, m.groupFilter)
+	}
+}

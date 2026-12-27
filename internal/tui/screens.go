@@ -210,6 +210,11 @@ func (m *model) handleSelHistoryRestore(repos []string) (tea.Model, tea.Cmd) {
 
 	m.selected = selected
 	m.mode = modeNormal
+	// A filter in effect could hide some of the restored repos, and commands
+	// only run on visible ones.
+	m.groupFilter = ""
+	m.attentionFilter = false
+	m.clearNameFilter()
 	m.repoTable.SetStyles(tableStyles(false, m.darkBackground))
 	m.pushSelectionHistory()
 	save := m.savePersState()

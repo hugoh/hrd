@@ -676,3 +676,38 @@ func TestResolveScope_RepoAndGroupOfSameName(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"cli", "web"}, group)
 }
+
+func TestSettings_Timeout(t *testing.T) {
+	sleep := func(settings Settings) error {
+		ctx := settings.CommandContext(t.Context())
+		_, err := backend.RunCommand(ctx, "sleep", "", []string{"0.3"}, false)
+
+		return err //nolint:wrapcheck // asserted on by the caller
+	}
+
+	load := func(content string) (Config, error) {
+		path := filepath.Join(t.TempDir(), "config.toml")
+		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+
+		return Load(path)
+	}
+
+	cfg, err := load("[settings]\ntimeout = '50ms'\n")
+	require.NoError(t, err)
+	require.ErrorIs(t, sleep(cfg.Settings), context.DeadlineExceeded)
+
+	for _, content := range []string{"", "[settings]\ntimeout = '0'\n"} {
+		cfg, err = load(content)
+		require.NoError(t, err)
+		require.NoError(t, sleep(cfg.Settings))
+	}
+
+	for _, value := range []string{"soon", "-1m", "10"} {
+		_, err = load("[settings]\ntimeout = '" + value + "'\n")
+		require.ErrorIs(t, err, errInvalidTimeout)
+	}
+
+	data, err := encode(defaultConfig())
+	require.NoError(t, err)
+	assert.NotContains(t, string(data), "timeout", "an unset timeout isn't written")
+}

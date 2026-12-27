@@ -1,9 +1,11 @@
 package cmd
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/hugoh/hrd/internal/backend"
 	"github.com/hugoh/hrd/internal/config"
 	"github.com/hugoh/hrd/internal/discover/discovertest"
 	"github.com/stretchr/testify/assert"
@@ -261,7 +263,30 @@ func TestGroupRm(t *testing.T) {
 	assert.NotContains(t, cfg.Groups["work"].Repos, "repo1")
 
 	err = runHRD(t, cfgPath, []string{"group", "rm", "nonexistent", "repo1"})
+	require.ErrorIs(t, err, errNotInGroup)
+
+	err = runHRD(t, cfgPath, []string{"group", "rm", "work", "repo1", "repo2"})
+	require.ErrorIs(t, err, errNotInGroup)
+
+	cfg, err = config.Load(cfgPath)
 	require.NoError(t, err)
+	assert.Empty(t, cfg.Repos["repo2"].Groups, "actual members are still removed")
+}
+
+func TestGroupRmInheritedGroup(t *testing.T) {
+	backend.ResetDetectCache()
+
+	root := t.TempDir()
+	app := filepath.Join(root, "app")
+	require.NoError(t, os.MkdirAll(filepath.Join(app, ".git"), 0o750))
+
+	cfgPath := setupTestConfig(t, config.Config{
+		Repos: map[string]config.Repo{"app": {Path: app}},
+		Roots: map[string]config.Root{"src": {Path: root, Groups: []string{"work"}}},
+	})
+
+	err := runHRD(t, cfgPath, []string{"group", "rm", "work", "app"})
+	require.ErrorIs(t, err, errInheritedGroup)
 }
 
 // TestGroupRmMultipleRepos verifies the group-first argument order allows

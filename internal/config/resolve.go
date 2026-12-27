@@ -42,6 +42,8 @@ func (c *Config) ResolveRoots() []error {
 
 	slices.Sort(rootNames)
 
+	tracked := c.reposByPath()
+
 	for _, rootName := range rootNames {
 		root := c.Roots[rootName]
 
@@ -62,7 +64,10 @@ func (c *Config) ResolveRoots() []error {
 		}
 
 		for _, path := range paths {
-			if c.mergeIntoExisting(path, root.Groups) {
+			canonical := CanonicalPath(path)
+			if name, ok := tracked[canonical]; ok {
+				c.mergeGroups(name, root.Groups)
+
 				continue
 			}
 
@@ -76,6 +81,7 @@ func (c *Config) ResolveRoots() []error {
 			}
 
 			c.Repos[name] = Repo{Path: path, Groups: slices.Clone(root.Groups)}
+			tracked[canonical] = name
 		}
 	}
 
@@ -118,33 +124,37 @@ func (c *Config) discoveredRepoName(rootName, path string) (string, bool) {
 	return alt, false
 }
 
-// mergeIntoExisting folds groups into the entry already tracking path, if
-// any, and reports whether one was found.
-func (c *Config) mergeIntoExisting(path string, groups []string) bool {
-	for name, repo := range c.Repos {
-		if !samePath(repo.Path, path) {
-			continue
+// reposByPath maps the canonical path of each repo to its name. For a path
+// tracked more than once, that is the first name in order.
+func (c *Config) reposByPath() map[string]string {
+	byPath := make(map[string]string, len(c.Repos))
+
+	for _, name := range c.allRepos() {
+		path := CanonicalPath(c.Repos[name].Path)
+		if _, ok := byPath[path]; !ok {
+			byPath[path] = name
 		}
-
-		for _, g := range groups {
-			if !slices.Contains(repo.Groups, g) {
-				repo.Groups = append(repo.Groups, g)
-			}
-		}
-
-		c.Repos[name] = repo
-
-		return true
 	}
 
-	return false
+	return byPath
 }
 
-func samePath(a, b string) bool {
-	return canonicalPath(a) == canonicalPath(b)
+// mergeGroups adds the groups that repo name isn't in yet.
+func (c *Config) mergeGroups(name string, groups []string) {
+	repo := c.Repos[name]
+
+	for _, g := range groups {
+		if !slices.Contains(repo.Groups, g) {
+			repo.Groups = append(repo.Groups, g)
+		}
+	}
+
+	c.Repos[name] = repo
 }
 
-func canonicalPath(p string) string {
+// CanonicalPath returns p with symlinks resolved, or just cleaned if it
+// doesn't exist, so that two paths to one directory compare equal.
+func CanonicalPath(p string) string {
 	if resolved, err := filepath.EvalSymlinks(p); err == nil {
 		return resolved
 	}

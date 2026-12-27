@@ -28,6 +28,10 @@ func TestStatusFilterMatches(t *testing.T) {
 	}
 	trunkAheadStatus := backend.RepoStatus{TrunkAhead: 1}
 	notOnTrunkStatus := backend.RepoStatus{NotOnTrunk: true}
+	mergePendingStatus := backend.RepoStatus{
+		TrunkAhead: 1,
+		Bookmarks:  []backend.BookmarkStatus{{Name: "feature", Remote: "origin"}},
+	}
 	attention := statusFilter{attention: true}
 
 	for _, tt := range []struct {
@@ -40,6 +44,8 @@ func TestStatusFilterMatches(t *testing.T) {
 		{name: "dirty skips clean", filter: statusFilter{dirty: true}, status: cleanStatus, want: false},
 		{name: "ahead matches bookmark ahead", filter: statusFilter{ahead: true}, status: aheadStatus, want: true},
 		{name: "ahead matches local-only work", filter: statusFilter{ahead: true}, status: localAheadStatus, want: true},
+		{name: "ahead matches never pushed", filter: statusFilter{ahead: true}, status: trunkAheadStatus, want: true},
+		{name: "ahead skips pushed", filter: statusFilter{ahead: true}, status: mergePendingStatus, want: false},
 		{name: "ahead skips behind", filter: statusFilter{ahead: true}, status: behindStatus, want: false},
 		{name: "behind matches bookmark behind", filter: statusFilter{behind: true}, status: behindStatus, want: true},
 		{name: "behind skips ahead", filter: statusFilter{behind: true}, status: aheadStatus, want: false},

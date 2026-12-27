@@ -32,6 +32,8 @@ type Options struct {
 	Group      string
 	Repos      []string
 	StatePath  string
+	// Builtins are the hrd command names, which aliases can't take over.
+	Builtins map[string]bool
 }
 
 type screen int

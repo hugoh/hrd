@@ -58,10 +58,8 @@ func (m *model) applyConfig(fresh config.Config) {
 	newSelected := m.rebuildSelection(fresh)
 
 	newGroupFilter := m.groupFilter
-	if newGroupFilter != "" {
-		if _, ok := fresh.Groups[newGroupFilter]; !ok {
-			newGroupFilter = ""
-		}
+	if !isGroupFilter(newGroupFilter, fresh) {
+		newGroupFilter = ""
 	}
 
 	cur := m.tableRepos()

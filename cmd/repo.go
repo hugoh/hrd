@@ -26,6 +26,8 @@ var (
 	errRepoNoVCS       = errors.New("no VCS detected")
 	errRepoPathTracked = errors.New("path already tracked")
 	errUnknownGroup    = errors.New("unknown group")
+	errNotInGroup      = errors.New("repo not in group")
+	errInheritedGroup  = errors.New("can't remove repo from group")
 	errGroupAddUsage   = errors.New("usage: group add <group> <repo> [<repo>...]")
 	errGroupRmUsage    = errors.New("usage: group rm <group> <repo> [<repo>...]")
 )
@@ -229,15 +231,7 @@ func applyBatch[T any](
 // samePath reports whether a and b name the same directory, following
 // symlinks when both exist on disk.
 func samePath(a, b string) bool {
-	if resolved, err := filepath.EvalSymlinks(a); err == nil {
-		a = resolved
-	}
-
-	if resolved, err := filepath.EvalSymlinks(b); err == nil {
-		b = resolved
-	}
-
-	return filepath.Clean(a) == filepath.Clean(b)
+	return config.CanonicalPath(a) == config.CanonicalPath(b)
 }
 
 // offerGroups adds the already-tracked repo name to any of groups it is
@@ -499,7 +493,7 @@ func groupMemberAction(
 	cmdLabel string,
 	usageErr error,
 	includeRootRepos bool,
-	act func(*config.Config, string, string),
+	act func(cfg *config.Config, name, group string) error,
 ) func(cmd *cobra.Command, args []string) error {
 	return func(_ *cobra.Command, args []string) error {
 		if len(args) < 2 { //nolint:mnd // expects a group and at least one repo
@@ -532,9 +526,7 @@ func groupMemberAction(
 				return err
 			}
 
-			act(c, repoName, group)
-
-			return nil
+			return act(c, repoName, group)
 		})
 	}
 }
@@ -546,9 +538,11 @@ func groupAddCmd(cfgPath *string) *cobra.Command {
 		Args:              cobra.ArbitraryArgs,
 		ValidArgsFunction: completeFirstArgWithGroups(cfgPath),
 		RunE: groupMemberAction(cfgPath, "group add", errGroupAddUsage, true,
-			func(cfg *config.Config, name, group string) {
+			func(cfg *config.Config, name, group string) error {
 				cfg.AddRepoToGroup(name, group)
 				ui.Infof("added %q to group %q", name, group)
+
+				return nil
 			}),
 	}
 }
@@ -560,9 +554,25 @@ func groupRmCmd(cfgPath *string) *cobra.Command {
 		Args:              cobra.ArbitraryArgs,
 		ValidArgsFunction: completeFirstArgWithGroups(cfgPath),
 		RunE: groupMemberAction(cfgPath, "group rm", errGroupRmUsage, false,
-			func(cfg *config.Config, name, group string) {
+			func(cfg *config.Config, name, group string) error {
+				if !slices.Contains(cfg.Repos[name].Groups, group) {
+					// It may still show as a member, by way of a root.
+					if slices.Contains(loadRootResolved(cfgPath).Repos[name].Groups, group) {
+						return fmt.Errorf(
+							"%w: %q is in %q through a root",
+							errInheritedGroup,
+							name,
+							group,
+						)
+					}
+
+					return fmt.Errorf("%w: %q, %q", errNotInGroup, name, group)
+				}
+
 				cfg.RemoveRepoFromGroup(name, group)
 				ui.Infof("removed %q from group %q", name, group)
+
+				return nil
 			}),
 	}
 }

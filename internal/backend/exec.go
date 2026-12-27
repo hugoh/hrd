@@ -22,6 +22,22 @@ var ErrNoArgs = errors.New("no arguments provided")
 // stuck repo can't stall an entire bulk operation forever.
 const defaultNonInteractiveTimeout = 2 * time.Minute
 
+type timeoutKey struct{}
+
+// WithTimeout returns a context in which RunCommand's time limit is timeout
+// instead of the default; 0 means none.
+func WithTimeout(ctx context.Context, timeout time.Duration) context.Context {
+	return context.WithValue(ctx, timeoutKey{}, timeout)
+}
+
+func timeoutFrom(ctx context.Context) time.Duration {
+	if timeout, ok := ctx.Value(timeoutKey{}).(time.Duration); ok {
+		return timeout
+	}
+
+	return defaultNonInteractiveTimeout
+}
+
 // gitSSHCommandEnv returns the GIT_SSH_COMMAND value to use for
 // non-interactive runs in path: ssh's own -oBatchMode=yes, which makes ssh
 // fail immediately on a passphrase prompt or an unknown/changed host key
@@ -117,8 +133,9 @@ func ExtractExitCode(err error) (int, bool) {
 // (GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND with -oBatchMode=yes) so a repo
 // needing auth fails fast instead of blocking on /dev/tty — which callers
 // running many repos concurrently (or under a TUI that owns the terminal)
-// could never satisfy anyway. A bounded timeout (defaultNonInteractiveTimeout)
-// backstops any prompt path these env vars don't cover.
+// could never satisfy anyway. A bounded timeout (defaultNonInteractiveTimeout,
+// unless ctx is from WithTimeout) backstops any prompt path these env vars
+// don't cover.
 // ExitError is unwrapped: the exit code is set on the result and the error is
 // cleared (non-zero exit is not considered an infrastructure failure).
 func RunCommand(
@@ -128,7 +145,7 @@ func RunCommand(
 	args []string,
 	interactive bool,
 ) (RunResult, error) {
-	return runCommandTimeout(ctx, binary, path, args, interactive, defaultNonInteractiveTimeout)
+	return runCommandTimeout(ctx, binary, path, args, interactive, timeoutFrom(ctx))
 }
 
 // RunShell runs shellCmd through the given shell binary and command flag,
@@ -191,7 +208,7 @@ func runCommandTimeout(
 
 	err := cmd.Run()
 
-	if ctxErr := ctx.Err(); ctxErr != nil {
+	if ctxErr := contextError(ctx, err, timeout); ctxErr != nil {
 		// The subprocess was killed by our own deadline (or an ancestor
 		// context), not a plain non-zero exit: surface it as an
 		// infrastructure failure rather than unwrapping an exit code.
@@ -210,8 +227,24 @@ func runCommandTimeout(
 	return RunResult{Output: buf.String(), ExitCode: exitCode}, err
 }
 
+// contextError returns why ctx ended the command that failed with err, or nil
+// if it didn't. WaitDelay equals timeout and starts after it, so once that
+// expires the deadline has passed too, though ctx may not have noticed yet.
+func contextError(ctx context.Context, err error, timeout time.Duration) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr //nolint:wrapcheck // the caller adds the context
+	}
+
+	if timeout > 0 && errors.Is(err, exec.ErrWaitDelay) {
+		return context.DeadlineExceeded
+	}
+
+	return nil
+}
+
 // RunTool validates args and runs binary via RunCommand, wrapping any
-// infrastructure error with the binary name and failing subcommand. It
+// infrastructure error with the binary name and failing subcommand. The result
+// then holds the output up to the failure, e.g. a timeout. It
 // implements the common case of Backend.Run: reject empty args, run, wrap
 // errors. Backends with extra dispatch logic (e.g. multi-step ops) should
 // perform that logic first and fall through to RunTool for the common path.
@@ -228,10 +261,45 @@ func RunTool(
 
 	res, err := RunCommand(ctx, binary, path, args, interactive)
 	if err != nil {
-		return RunResult{}, fmt.Errorf("%s %s: %w", binary, args[0], err)
+		return res, fmt.Errorf("%s %s: %w", binary, args[0], err)
 	}
 
 	return res, nil
+}
+
+// QueryError describes a failed status query by the reason the tool gave on
+// stderr, on one line since it is shown in a table cell. Without a reason, it
+// is described by err alone.
+func QueryError(binary, subcmd string, err error, stderr string) error {
+	reason := failureReason(stderr)
+	if reason == "" {
+		return fmt.Errorf("%s %s: %w", binary, subcmd, err)
+	}
+
+	return fmt.Errorf("%s %s: %s (%w)", binary, subcmd, reason, err)
+}
+
+// failureReason picks the line of stderr that says what went wrong: the first
+// one marked as an error, as warnings may precede it and hints follow it, or
+// else the first one.
+func failureReason(stderr string) string {
+	first := ""
+
+	for line := range strings.Lines(stderr) {
+		line = strings.TrimSpace(line)
+
+		for _, prefix := range []string{"fatal: ", "error: ", "Error: "} {
+			if reason, ok := strings.CutPrefix(line, prefix); ok {
+				return reason
+			}
+		}
+
+		if first == "" {
+			first = line
+		}
+	}
+
+	return first
 }
 
 // DetectDir returns true if the directory at path contains a directory with

@@ -135,6 +135,20 @@ func TestRunCommand_NonInteractiveTimesOut(t *testing.T) {
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 }
 
+func TestRunCommand_TimeoutFromContext(t *testing.T) {
+	assert.Equal(t, defaultNonInteractiveTimeout, timeoutFrom(t.Context()))
+	assert.Zero(t, timeoutFrom(WithTimeout(t.Context(), 0)))
+
+	ctx := WithTimeout(t.Context(), 50*time.Millisecond)
+
+	_, err := RunCommand(ctx, "sleep", "", []string{"60"}, false)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+
+	res, err := RunCommand(ctx, "sleep", "", []string{"0.2"}, true)
+	require.NoError(t, err, "interactive commands have no limit")
+	assert.Zero(t, res.ExitCode)
+}
+
 func TestRunCommand_NonInteractiveDoesNotHangOnOrphanedChild(t *testing.T) {
 	// A backgrounded grandchild ("sleep 3 &") outlives its parent shell,
 	// which exits almost immediately, and inherits the same stdout/stderr
@@ -165,6 +179,17 @@ func TestRunCommand_NonInteractiveDoesNotHangOnOrphanedChild(t *testing.T) {
 	)
 }
 
+func TestContextError(t *testing.T) {
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	require.ErrorIs(t, contextError(canceled, nil, time.Second), context.Canceled)
+	require.ErrorIs(t, contextError(t.Context(), exec.ErrWaitDelay, time.Second),
+		context.DeadlineExceeded, "the deadline has passed even if ctx hasn't noticed")
+	require.NoError(t, contextError(t.Context(), exec.ErrWaitDelay, 0), "there was no deadline")
+	require.NoError(t, contextError(t.Context(), assert.AnError, time.Second))
+}
+
 func TestRunTool_NoArgs(t *testing.T) {
 	_, err := RunTool(t.Context(), "echo", "", nil, false)
 	assert.ErrorIs(t, err, ErrNoArgs)
@@ -175,6 +200,15 @@ func TestRunTool_Success(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 0, res.ExitCode)
 	assert.Contains(t, res.Output, "hello")
+}
+
+func TestRunTool_ErrorKeepsOutput(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	defer cancel()
+
+	res, err := RunTool(ctx, "sh", "", []string{"-c", "echo partial; exec sleep 60"}, false)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.Equal(t, "partial\n", res.Output)
 }
 
 func TestRunTool_BinaryNotFound(t *testing.T) {
@@ -255,4 +289,28 @@ func TestRunCommand_NonInteractiveLeavesGitSSHAlone(t *testing.T) {
 	require.NoError(t, os.Unsetenv("GIT_SSH_COMMAND"))
 
 	assert.Equal(t, "unset", sshCommandIn(t, t.TempDir()))
+}
+
+func TestQueryError(t *testing.T) {
+	for _, tt := range []struct {
+		name, stderr, want string
+	}{
+		{name: "no reason", want: "git status: " + assert.AnError.Error()},
+		{
+			name:   "marked line among others",
+			stderr: "warning: odd config\nfatal: not a git repository\nhint: try init\n",
+			want:   "git status: not a git repository (" + assert.AnError.Error() + ")",
+		},
+		{
+			name:   "unmarked",
+			stderr: "\nsomething broke\nmore\n",
+			want:   "git status: something broke (" + assert.AnError.Error() + ")",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			err := QueryError("git", "status", assert.AnError, tt.stderr)
+			require.ErrorIs(t, err, assert.AnError)
+			assert.Equal(t, tt.want, err.Error())
+		})
+	}
 }

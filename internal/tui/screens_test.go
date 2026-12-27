@@ -240,6 +240,22 @@ func TestHandleOutputKeyQ(t *testing.T) {
 	assert.Nil(t, cmd, "expected nil cmd when closing output with q")
 }
 
+func TestOutputCanBeReopenedAfterQ(t *testing.T) {
+	m := readyModel([]string{"a"}, map[string]bool{})
+	m.initOutput()
+	m.output.SetWidth(80)
+	m.output.SetHeight(10)
+	m.screen = screenOutput
+	m.output.SetContent("fetched")
+
+	m.handleQKey()
+	require.Equal(t, screenMain, m.screen)
+
+	m.handleMainKey(tea.KeyPressMsg{Code: 'o', Text: "o"})
+	assert.Equal(t, screenOutput, m.screen)
+	assert.Contains(t, m.output.View(), "fetched")
+}
+
 func TestHandleOutputKeyEnterClosesWhenDone(t *testing.T) {
 	m := &model{
 		screen:    screenOutput,
@@ -497,6 +513,20 @@ func TestHandleSelHistoryRestore(t *testing.T) {
 	assert.Equal(t, screenMain, m.screen, "screen")
 	assert.NotNil(t, cmd, "expected non-nil cmd (refresh) after restore")
 	assert.Equal(t, modalNone, m.modal, "modal should not be set when all repos exist")
+}
+
+func TestHandleSelHistoryRestoreClearsFilters(t *testing.T) {
+	m := readyModel([]string{"a", "b"}, map[string]bool{"b": true})
+	m.ctx = t.Context()
+	m.cfg.Repos = map[string]config.Repo{"a": {}, "b": {Groups: []string{"work"}}}
+	m.cfg.Groups = map[string]config.Group{"work": {Repos: []string{"b"}}}
+	m.groupFilter = "work"
+	m.nameFilter = "b"
+	m.attentionFilter = true
+
+	m.handleSelHistoryRestore([]string{"a"})
+
+	assert.Equal(t, []string{"a"}, m.selectedNames())
 }
 
 func TestHandleSelHistoryRestoreMissingRepo(t *testing.T) {

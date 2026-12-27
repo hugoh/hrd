@@ -3,6 +3,7 @@
 package config
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -10,13 +11,17 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	renameio "github.com/google/renameio/v2/maybe"
 	"github.com/hugoh/hrd/internal/backend"
 	"github.com/pelletier/go-toml/v2"
 )
 
-var errUnknownRepo = errors.New("unknown repo")
+var (
+	errUnknownRepo    = errors.New("unknown repo")
+	errInvalidTimeout = errors.New("invalid settings.timeout")
+)
 
 const (
 	defaultConcurrency = 8
@@ -59,6 +64,36 @@ type Group struct {
 type Settings struct {
 	// Concurrency caps the number of parallel subprocess invocations.
 	Concurrency int `toml:"concurrency"`
+	// Timeout limits how long a git or jj command may take in each repo, as a
+	// Go duration ("10m"). "0" means no limit, and "" the default one.
+	Timeout string `toml:"timeout,omitempty"`
+}
+
+// CommandContext returns the context to run commands in under these settings.
+func (s Settings) CommandContext(ctx context.Context) context.Context {
+	timeout, err := s.parseTimeout()
+	if err != nil || s.Timeout == "" {
+		return ctx
+	}
+
+	return backend.WithTimeout(ctx, timeout)
+}
+
+func (s Settings) parseTimeout() (time.Duration, error) {
+	if s.Timeout == "" {
+		return 0, nil
+	}
+
+	timeout, err := time.ParseDuration(s.Timeout)
+	if err != nil || timeout < 0 {
+		return 0, fmt.Errorf(
+			`%w: %q (want e.g. "10m", or "0" for no limit)`,
+			errInvalidTimeout,
+			s.Timeout,
+		)
+	}
+
+	return timeout, nil
 }
 
 // Config is the top-level config structure that maps directly to the TOML file.
@@ -276,6 +311,10 @@ func decode(data []byte) (Config, error) {
 
 	if cfg.Settings.Concurrency < 1 {
 		cfg.Settings.Concurrency = defaultConcurrency
+	}
+
+	if _, err := cfg.Settings.parseTimeout(); err != nil {
+		return cfg, err
 	}
 
 	cfg.rebuildGroupsCache()

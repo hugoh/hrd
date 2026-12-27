@@ -213,7 +213,7 @@ func buildScanListRows(
 	var rows [][]string
 
 	for _, path := range paths {
-		trackedName, isTracked := tracked[path]
+		trackedName, isTracked := tracked[config.CanonicalPath(path)]
 
 		name := resolveDisplayName(cfg, path, trackedName, isTracked)
 
@@ -258,7 +258,8 @@ func addScanned(
 	added := 0
 
 	for _, path := range repoPaths {
-		if _, ok := tracked[path]; ok {
+		canonical := config.CanonicalPath(path)
+		if _, ok := tracked[canonical]; ok {
 			continue
 		}
 
@@ -274,7 +275,7 @@ func addScanned(
 		}
 
 		cfg.AddRepo(name, config.Repo{Path: path})
-		tracked[path] = name
+		tracked[canonical] = name
 		addToGroups(cfg, path, name, groups)
 
 		added++
@@ -346,11 +347,12 @@ func scanRepoName(cfg *config.Config, path string) (string, bool) {
 	return alt, false
 }
 
-// trackedPaths indexes the config by repo path for already-tracked checks.
+// trackedPaths indexes the config by canonical repo path (see
+// config.CanonicalPath) for already-tracked checks.
 func trackedPaths(cfg *config.Config) map[string]string {
 	paths := make(map[string]string, len(cfg.Repos))
 	for name, repo := range cfg.Repos {
-		paths[repo.Path] = name
+		paths[config.CanonicalPath(repo.Path)] = name
 	}
 
 	return paths

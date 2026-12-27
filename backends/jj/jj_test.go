@@ -559,7 +559,7 @@ func TestBackend_Status_AncestorCommitTimeFormat(t *testing.T) {
 		case slices.ContainsFunc(args, func(a string) bool { return strings.Contains(a, "ancestors(@") }):
 			return `{"changeId":"qzkswnpm","dirty":false,"conflict":false,` +
 				`"description":"feat: ancestor","ago":"5 minutes ago"}`, nil
-		case slices.Contains(args, "bookmarks.first().name()"):
+		case slices.Contains(args, headTmpl):
 			return "", nil
 		default:
 			return "", nil
@@ -603,7 +603,7 @@ func TestBackend_Status_ParallelizesIndependentCalls(t *testing.T) {
 		switch {
 		case slices.Contains(args, "@") && slices.Contains(args, "--template"):
 			return `{"changeId":"sxoqvoon","dirty":false,"conflict":false,"description":"msg","ago":"now"}`, nil
-		case slices.Contains(args, "bookmarks.first().name()"):
+		case slices.Contains(args, headTmpl):
 			return "main\n", nil
 		case slices.Contains(args, "bookmark") && slices.Contains(args, "list"):
 			return bookmarkRefJSON("main", "", false, true, false, 0, 0) + "\n", nil
@@ -633,7 +633,7 @@ func TestBackend_Status_ColocatedRemoteFromSingleQuery(t *testing.T) {
 		switch {
 		case slices.Contains(args, "@") && slices.Contains(args, "--template"):
 			return `{"changeId":"sxoqvoon","dirty":false,"conflict":false,"description":"msg","ago":"now"}`, nil
-		case slices.Contains(args, "bookmarks.first().name()"):
+		case slices.Contains(args, headTmpl):
 			return "main\n", nil
 		case slices.Contains(args, "bookmark") && slices.Contains(args, "list"):
 			return bookmarkRefJSON("main", "", false, true, false, 0, 0) + "\n" +
@@ -756,6 +756,15 @@ func TestDefaultRunJJ_StderrDoesNotCorruptStdout(t *testing.T) {
 	assert.JSONEq(t, `{"changeId":"abc"}`, out)
 }
 
+func TestDefaultRunJJ_ErrorSaysWhyOnOneLine(t *testing.T) {
+	backendtest.RequireExternalBinary(t, "jj")
+
+	_, err := defaultRunJJ(t.Context(), t.TempDir(), []string{"log"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "jj log: There is no jj repo in")
+	assert.NotContains(t, err.Error(), "\n")
+}
+
 func TestBackend_Status_MalformedWorkingCopyOutput(t *testing.T) {
 	// A stray warning line in runJJFn's output (e.g. from a jj version that
 	// still emits one on stdout) must corrupt the JSON. Status must
@@ -814,7 +823,7 @@ func TestBackend_Status_LocalAhead(t *testing.T) {
 					return tt.wcOutput, nil
 				}
 
-				if slices.Contains(args, "bookmarks.first().name()") {
+				if slices.Contains(args, headTmpl) {
 					return "main\n", nil
 				}
 
@@ -861,8 +870,8 @@ func TestBackend_Status_TrunkAhead(t *testing.T) {
 					return cleanWCJSON, nil
 				}
 
-				if slices.Contains(args, "bookmarks.first().name()") {
-					return "", nil
+				if slices.Contains(args, trunkTmpl) {
+					return "trunk\n", nil
 				}
 
 				if slices.Contains(args, "trunk()..@") && slices.Contains(args, "--count") {
@@ -899,13 +908,11 @@ func TestBackend_Status_NotOnTrunk(t *testing.T) {
 					return cleanWCJSON, nil
 				}
 
-				if slices.Contains(args, "bookmarks.first().name()") {
-					switch {
-					case slices.Contains(args, "::@ & bookmarks()"):
-						return tt.headName + "\n", nil
-					case slices.Contains(args, "trunk()"):
-						return tt.trunkName + "\n", nil
-					}
+				switch {
+				case slices.Contains(args, headTmpl):
+					return tt.headName + "\n", nil
+				case slices.Contains(args, trunkTmpl):
+					return "trunk\n" + tt.trunkName + "\torigin\n", nil
 				}
 
 				return "", nil
@@ -916,6 +923,91 @@ func TestBackend_Status_NotOnTrunk(t *testing.T) {
 			assert.Equal(t, tt.wantNotOnTrunk, st.NotOnTrunk)
 		})
 	}
+}
+
+// Without a trunk, nothing can be unmerged into it.
+func TestBackend_Status_NoTrunk(t *testing.T) {
+	dir := initJJRepo(t)
+
+	for _, args := range [][]string{
+		{"commit", "-m", "one"}, {"commit", "-m", "two"}, {"bookmark", "create", "main", "-r", "@-"},
+	} {
+		c := exec.CommandContext(t.Context(), "jj", args...)
+		c.Dir = dir
+		out, err := c.CombinedOutput()
+		require.NoError(t, err, string(out))
+	}
+
+	st, err := (&Backend{}).Status(t.Context(), dir)
+	require.NoError(t, err)
+	assert.Zero(t, st.TrunkAhead)
+	assert.False(t, st.NeedsAttention())
+}
+
+func TestTrunkBookmark(t *testing.T) {
+	for _, tt := range []struct {
+		name, raw, head, want string
+	}{
+		{name: "none"},
+		{name: "well-known name wins", raw: "aaa\torigin\nmain\torigin\n", head: "aaa", want: "main"},
+		{name: "remote over local", raw: "develop\torigin\nfeature\n", head: "feature", want: "develop"},
+		{name: "ignores colocated git refs", raw: "feature\tgit\ndev\torigin\nfeature\n", want: "dev"},
+		{name: "head among several", raw: "a\torigin\ndev\torigin\n", head: "dev", want: "dev"},
+		{name: "head not among several", raw: "a\torigin\ndev\torigin\n", head: "x", want: "a"},
+		{name: "local only", raw: "feature\nmain\n", head: "feature", want: "main"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, trunkBookmark(tt.raw, tt.head))
+		})
+	}
+}
+
+// cloneWithExtraBookmark returns a jj clone whose origin has a bookmark "aaa",
+// not present locally, at the same commit as main.
+func cloneWithExtraBookmark(t *testing.T) (string, func(args ...string)) {
+	t.Helper()
+	backendtest.RequireIsolatedGit(t)
+	isolateJJConfig(t)
+
+	base := t.TempDir()
+	clone := filepath.Join(base, "clone")
+
+	run := func(dir, tool string, args ...string) {
+		t.Helper()
+
+		c := exec.CommandContext(t.Context(), tool, args...)
+		c.Dir = dir
+		out, err := c.CombinedOutput()
+		require.NoError(t, err, string(out))
+	}
+	run(base, "git", "init", "-q", "-b", "main", "origin")
+	run(filepath.Join(base, "origin"), "git", "-c", "user.name=T", "-c", "user.email=t@t",
+		"commit", "-q", "--allow-empty", "-m", "base")
+	run(filepath.Join(base, "origin"), "git", "branch", "aaa")
+	run(base, "jj", "git", "clone", "--colocate", "origin", clone)
+
+	return clone, func(args ...string) {
+		t.Helper()
+		run(clone, "jj", args...)
+	}
+}
+
+func TestBackend_Status_IgnoresRemoteBookmarkAtSameCommit(t *testing.T) {
+	dir, jj := cloneWithExtraBookmark(t)
+
+	st, err := (&Backend{}).Status(t.Context(), dir)
+	require.NoError(t, err)
+	require.Len(t, st.Bookmarks, 1)
+	assert.Equal(t, "main", st.Bookmarks[0].Name)
+	assert.Equal(t, backend.RefStateSynced, st.Bookmarks[0].State)
+	assert.False(t, st.NotOnTrunk)
+
+	jj("bookmark", "create", "a-feature", "-r", "@-")
+
+	st, err = (&Backend{}).Status(t.Context(), dir)
+	require.NoError(t, err)
+	assert.Equal(t, "a-feature", st.Bookmarks[0].Name)
+	assert.True(t, st.NotOnTrunk)
 }
 
 func TestMultiStepOps_Table(t *testing.T) {
@@ -994,6 +1086,20 @@ func TestRunSteps_InfraError(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "jj test")
+}
+
+func TestRunSteps_ErrorKeepsOutput(t *testing.T) {
+	binDir := t.TempDir()
+	script := "#!/bin/sh\necho \"$1\"\n[ \"$1\" = one ] || exec sleep 60\n"
+	require.NoError(t, os.WriteFile(filepath.Join(binDir, "jj"), []byte(script), 0o755))
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+
+	res, err := runSteps(ctx, t.TempDir(), "test", [][]string{{"one"}, {"two"}}, false)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.Equal(t, "one\ntwo\n", res.Output)
 }
 
 func TestBackend_Subcommands(t *testing.T) {

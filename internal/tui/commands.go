@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -39,7 +41,8 @@ func loadStatusesCmd(m *model) tea.Cmd {
 // loadStatusesForCmd refreshes status for exactly the named repos, merging
 // results into m.statuses without disturbing cached statuses for repos left
 // out. Callers pass m.filteredRepos() for a full refresh, or a subset (e.g.
-// the repos a command just ran on) for a scoped one.
+// the repos a command just ran on) for a scoped one. It replaces any load in
+// progress, so the repos that one hasn't got to yet are loaded as well.
 func loadStatusesForCmd(m *model, names []string) tea.Cmd {
 	if m.statusCancel != nil {
 		m.statusCancel()
@@ -48,6 +51,8 @@ func loadStatusesForCmd(m *model, names []string) tea.Cmd {
 
 	m.statusGen++
 	gen := m.statusGen
+
+	names = m.withPending(names)
 
 	if len(names) == 0 {
 		return func() tea.Msg { return statusDoneMsg{gen: gen} }
@@ -72,6 +77,20 @@ func loadStatusesForCmd(m *model, names []string) tea.Cmd {
 	)
 
 	return tea.Batch(waitForStatus(m.statusCh, gen), m.spinnerTicks())
+}
+
+// withPending returns names followed by the other repos still waiting for
+// their status.
+func (m *model) withPending(names []string) []string {
+	out := slices.Clone(names)
+
+	for _, name := range slices.Sorted(maps.Keys(m.pending)) {
+		if _, ok := m.cfg.Repos[name]; ok && !slices.Contains(names, name) {
+			out = append(out, name)
+		}
+	}
+
+	return out
 }
 
 func streamNextStatusCmd(m *model) tea.Cmd {
@@ -125,7 +144,7 @@ type execRun struct {
 // one per backend for an alias with per-backend variants.
 type execPlan struct {
 	runs    []execRun
-	skipped []string // repos whose backend the alias has no command for
+	skipped []string // repos whose backend the command isn't for
 }
 
 func (p execPlan) single() bool {
@@ -165,7 +184,7 @@ func startPlan(
 			results <- runner.Result{
 				RepoName: name,
 				RepoPath: repos[name].Path,
-				Output:   "skipped: the alias has no command for this repo's backend\n",
+				Output:   "skipped: the command isn't for this repo's backend\n",
 			}
 		}
 
@@ -245,7 +264,7 @@ func execPlanCmd(m *model, plan execPlan, label string) tea.Cmd {
 
 	concurrency := m.cfg.Settings.Concurrency
 
-	resultsCh, err := startPlan(ctx, m.cfg.Repos, plan, concurrency)
+	resultsCh, err := startPlan(m.cfg.Settings.CommandContext(ctx), m.cfg.Repos, plan, concurrency)
 	if err != nil {
 		m.executing = false
 		m.resultsCh = nil

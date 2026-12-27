@@ -340,7 +340,6 @@ func (m *model) handleQKey() (tea.Model, tea.Cmd) {
 	switch m.screen {
 	case screenOutput:
 		m.screen = screenMain
-		m.output.SetContent("")
 
 		return m, nil
 	case screenHelp, screenGroup, screenSelHistory:

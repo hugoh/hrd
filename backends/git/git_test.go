@@ -347,7 +347,8 @@ func TestBackend_Status_NoRepo(t *testing.T) {
 	dir := t.TempDir()
 	b := &Backend{}
 	_, err := b.Status(t.Context(), dir)
-	assert.Error(t, err)
+	require.Error(t, err)
+	assert.Regexp(t, `^git status: not a git repository.* \(exit status 128\)$`, err.Error())
 }
 
 func TestBackend_Status_TrunkAhead_OriginHead(t *testing.T) {
@@ -525,6 +526,18 @@ func stubGitCountingCalls(t *testing.T, logPath string) {
 	script := fmt.Sprintf("#!/bin/sh\necho \"$*\" >> %q\nexec %q \"$@\"\n", logPath, realGit)
 	require.NoError(t, os.WriteFile(filepath.Join(binDir, "git"), []byte(script), 0o755))
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func TestRunGit_Environment(t *testing.T) {
+	binDir := t.TempDir()
+	script := "#!/bin/sh\necho \"$GIT_OPTIONAL_LOCKS $PWD\"\n"
+	require.NoError(t, os.WriteFile(filepath.Join(binDir, "git"), []byte(script), 0o755))
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	dir := t.TempDir()
+	out, err := runGit(t.Context(), dir, []string{subCmdStatus})
+	require.NoError(t, err)
+	assert.Equal(t, "0 "+dir+"\n", out)
 }
 
 func TestBackend_Status_MergesCommitMsgAndTimeQuery(t *testing.T) {

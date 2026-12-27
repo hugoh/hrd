@@ -50,7 +50,7 @@ func aliasCmd(cfgPath *string, name string, spec config.AliasSpec) *cobra.Comman
 		Use:     name + " [repo|group...] [-- <extra args>]",
 		Short:   "alias for: " + aliasSummary(spec),
 		Long:    aliasHelp(spec),
-		GroupID: "aliases",
+		GroupID: groupAliases,
 		Args:    cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runAlias(cmd, args, cfgPath, spec)
@@ -224,7 +224,7 @@ func runAliasExpansion(
 	if prefix == cmdspec.PrefixShell {
 		sh := rest
 		if len(extraArgs) > 0 {
-			sh += " " + shellJoin(extraArgs)
+			sh += " " + shQuoteArgs(extraArgs)
 		}
 
 		return runShell(ctx, cfg, names, sh, interactive)
@@ -274,11 +274,18 @@ func runAliasSubcmd(
 
 	label := op
 	if len(args) > 0 {
-		label += " " + shellJoin(args)
+		label += " " + shQuoteArgs(args)
 	}
 
 	return dispatch(names, label, func(resultCh chan<- runner.Result) {
-		ch := runner.VCSSubcmd(ctx, cfg.Repos, names, op, args, cfg.Settings.Concurrency)
+		ch := runner.VCSSubcmd(
+			cfg.Settings.CommandContext(ctx),
+			cfg.Repos,
+			names,
+			op,
+			args,
+			cfg.Settings.Concurrency,
+		)
 		for res := range ch {
 			resultCh <- res
 		}
