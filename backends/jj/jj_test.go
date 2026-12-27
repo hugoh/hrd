@@ -1088,6 +1088,20 @@ func TestRunSteps_InfraError(t *testing.T) {
 	assert.Contains(t, err.Error(), "jj test")
 }
 
+func TestRunSteps_ErrorKeepsOutput(t *testing.T) {
+	binDir := t.TempDir()
+	script := "#!/bin/sh\necho \"$1\"\n[ \"$1\" = one ] || exec sleep 60\n"
+	require.NoError(t, os.WriteFile(filepath.Join(binDir, "jj"), []byte(script), 0o755))
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+
+	res, err := runSteps(ctx, t.TempDir(), "test", [][]string{{"one"}, {"two"}}, false)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.Equal(t, "one\ntwo\n", res.Output)
+}
+
 func TestBackend_Subcommands(t *testing.T) {
 	backendtest.RequireExternalBinary(t, "jj")
 

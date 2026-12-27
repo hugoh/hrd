@@ -490,11 +490,11 @@ func runSteps(
 
 	for _, step := range steps {
 		res, err := backend.RunCommand(ctx, "jj", path, step, interactive)
-		if err != nil {
-			return backend.RunResult{}, fmt.Errorf("jj %s: %w", op, err)
-		}
-
 		out.WriteString(res.Output)
+
+		if err != nil {
+			return backend.RunResult{Output: out.String()}, fmt.Errorf("jj %s: %w", op, err)
+		}
 
 		if res.ExitCode != 0 {
 			return backend.RunResult{Output: out.String(), ExitCode: res.ExitCode}, nil

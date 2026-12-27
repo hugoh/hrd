@@ -211,7 +211,8 @@ func runCommandTimeout(
 }
 
 // RunTool validates args and runs binary via RunCommand, wrapping any
-// infrastructure error with the binary name and failing subcommand. It
+// infrastructure error with the binary name and failing subcommand. The result
+// then holds the output up to the failure, e.g. a timeout. It
 // implements the common case of Backend.Run: reject empty args, run, wrap
 // errors. Backends with extra dispatch logic (e.g. multi-step ops) should
 // perform that logic first and fall through to RunTool for the common path.
@@ -228,7 +229,7 @@ func RunTool(
 
 	res, err := RunCommand(ctx, binary, path, args, interactive)
 	if err != nil {
-		return RunResult{}, fmt.Errorf("%s %s: %w", binary, args[0], err)
+		return res, fmt.Errorf("%s %s: %w", binary, args[0], err)
 	}
 
 	return res, nil

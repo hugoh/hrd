@@ -177,6 +177,15 @@ func TestRunTool_Success(t *testing.T) {
 	assert.Contains(t, res.Output, "hello")
 }
 
+func TestRunTool_ErrorKeepsOutput(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	defer cancel()
+
+	res, err := RunTool(ctx, "sh", "", []string{"-c", "echo partial; exec sleep 60"}, false)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.Equal(t, "partial\n", res.Output)
+}
+
 func TestRunTool_BinaryNotFound(t *testing.T) {
 	_, err := RunTool(t.Context(), "nonexistent-binary-12345", "", []string{"arg"}, false)
 	require.Error(t, err)
